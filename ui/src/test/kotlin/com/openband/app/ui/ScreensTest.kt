@@ -121,7 +121,10 @@ class ScreensTest {
         Shot("today-patchy", "Part of last night is missing.", "0 of 7 nights|Not measured") { Demo(day = DemoDay.PATCHY_NIGHT) },
         Shot("today-first", "Your band is recording.", "Needs your birth year") { Demo(day = DemoDay.FIRST, profile = blank) },
         Shot("today-lost", "Lost the band at 17:35. Trying again.") { Demo(state = BandState.Reconnecting(demoNow - 5 * MINUTE)) },
-        Shot("live", "beats per minute") { Demo(Opening(live = true)) },
+        Shot("live", "beats per minute now", "06:00", "Lowest", "Earlier days", "Tue 17 Mar") { Demo(Opening(live = true)) },
+        Shot("live-few", "06:00", "Mon 16 Mar") { Demo(Opening(live = true), DemoDay.FEW, profile = blank) },
+        Shot("live-first", "Each day is kept here from now on. Nothing is deleted unless you do it.") { Demo(Opening(live = true), DemoDay.FIRST, profile = blank) },
+        Shot("live-large", "Highest", fontScale = 1.5f, dark = true) { Demo(Opening(live = true)) },
         Shot("sleep", "Last night", "Asleep", "18 min") { Demo(Opening(Tab.SLEEP)) },
         Shot("sleep-patchy", "asleep in the part that was recorded") { Demo(Opening(Tab.SLEEP), DemoDay.PATCHY_NIGHT) },
         Shot("sleep-unread", "7h 30m", "from falling asleep to waking up", "No sleep score, because too little of this night could be read.") { Demo(Opening(Tab.SLEEP), DemoDay.UNREAD_NIGHT) },
@@ -166,7 +169,7 @@ class ScreensTest {
         Shot("insight", "Only a hint", "Based on", "Try going to bed a little earlier tonight.") { Sheet { InsightCard(demoInsight, Modifier.padding(20.dp)) } },
         Shot("today-year", "Sleep tonight", "8h 37m", "Stress today", "Going down", "Your week") { Demo(day = DemoDay.YEAR, profile = athlete) },
         Shot("today-few", "3 of 7 nights so far", "3 of 7 nights", "Add it", "See your usual range") { Demo(day = DemoDay.FEW, profile = blank) },
-        Shot("today-news", "32 new things", "Recovery", "Strain") { Demo(Opening(news = true)) },
+        Shot("today-news", "33 new things", "Recovery", "Strain") { Demo(Opening(news = true)) },
         Shot("tonight-one-night", "At least 8h 00m", "is what you need tonight. Sleep you still owe is not in here yet, because that takes two recorded nights in a row. Strain is not in here. It needs your birth year or highest heart rate.", "Needs two nights in a row", "Needs your birth year") { BandTheme { SleepNeedScreen(SleepNeed(480, null, null, 0), null, false, false, demoNow, demoZone, false, {}, {}, {}) } },
         Shot("health-tab-year", "Health monitor", "Stress through the day", "Over time") { Demo(Opening(Tab.HEALTH), DemoDay.YEAR, profile = athlete) },
         Shot("health-tab-few", "Usual range: 3 of 7 nights", "3 of 7 nights so far") { Demo(Opening(Tab.HEALTH), DemoDay.FEW, profile = blank) },
@@ -375,6 +378,7 @@ class ScreensTest {
         tell(activity) { current = it }
         setUp(activity) { current = it }
         sideBySide(activity) { current = it }
+        earlierDays(activity) { current = it }
         touch(activity) { current = it }
         longTalk(activity) { current = it }
         oldTalk(activity) { current = it }
@@ -694,6 +698,35 @@ class ScreensTest {
             follow(view) { atHome() }
             assertTrue("Back from $name shows ${words(view)}", atHome())
         }
+    }
+
+    /** From now back through the days, by arrow and from the list, and to where it was opened. */
+    private fun earlierDays(activity: ComponentActivity, show: (Shot) -> Unit) {
+        show(Shot("earlier days") { Demo(Opening(Tab.HOME), DemoDay.YEAR, profile = athlete) })
+        val view = activity.window.decorView
+        follow(view) { words(view).any { it.endsWith(" bpm") } }
+        tap(view, words(view).first { it in (60..80).map { n -> "$n bpm" } })
+        follow(view) { "beats per minute now" in words(view) && "Lowest" in words(view) }
+        assertTrue("${words(view)}", "Today" in words(view) && "Lowest" in words(view))
+        tap(view, "1 hour")
+        follow(view) { "06:00" !in words(view) }
+        shoot(activity, "live-hour")
+        assertTrue("${words(view)}", "06:00" !in words(view) && "Now" in words(view))
+        tap(view, "Day before")
+        follow(view) { "Lowest" in words(view) && "beats per minute now" !in words(view) }
+        shoot(activity, "live-before")
+        assertTrue("${words(view)}", "06:00" in words(view) && "beats per minute now" !in words(view))
+        tap(view, "Show all 348 days")
+        follow(view) { "Show all 348 days" !in words(view) }
+        tap(view, "Sun 1 Mar")
+        follow(view) { "Lowest" in words(view) && "beats per minute now" !in words(view) }
+        assertTrue("${words(view)}", "Lowest" in words(view))
+        activity.onBackPressedDispatcher.onBackPressed()
+        follow(view) { "beats per minute now" in words(view) }
+        assertTrue("Back leads to today", "beats per minute now" in words(view))
+        activity.onBackPressedDispatcher.onBackPressed()
+        follow(view) { "Resting pulse" in words(view) }
+        assertTrue("${words(view)}", "Resting pulse" in words(view))
     }
 
     /** With a finger: a tap, a slide, a hold, and a move up that must scroll the page instead. */
@@ -1032,8 +1065,8 @@ class ScreensTest {
         val view = activity.window.decorView
         val app: @Composable () -> Unit = { OpenBandApp(DemoBand(BandState.Connected("Demo", 64, true)), DemoStore(), DemoEngine(), {}, {}, null, { true }, {}, null, {}, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, {}, null, null, null, null, null, null, null, null, Opening(), demoZone, { demoNow }) }
         show(Shot("news", content = app))
-        settle { "15 new things" in words(view) }
-        tap(view, "15 new things")
+        settle { "16 new things" in words(view) }
+        tap(view, "16 new things")
         settle { "What's new" in words(view) }
         assertTrue("Got it" in words(view))
         shoot(activity, "news-open")

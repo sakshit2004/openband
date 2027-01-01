@@ -463,7 +463,14 @@ internal fun OpenBandApp(
         return@BandTheme
     }
     if (live) {
-        LiveScreen(liveData, state, zone) { live = false }
+        var back by rememberSaveable { mutableLongStateOf(0L) }
+        val date = today.minusDays(back)
+        // A step to another day leaves the page where it was for Android's back button too.
+        BackHandler(back != 0L) { back = 0 }
+        key(date) {
+            val shown by remember(source) { source.day(date) }.collectAsStateWithLifecycle(if (back == 0L) todayData else null)
+            LiveScreen(liveData, state, date, today, shown, allRows, zone, { back = (today.toEpochDay() - it.toEpochDay()).coerceAtLeast(0) }) { live = false }
+        }
         return@BandTheme
     }
 
@@ -724,6 +731,7 @@ internal fun OpenBandApp(
     val onWidget: () -> Unit = { sheet = null; if (widget?.canOffer == true) widget.offer() else page = Page.TILES }
     var seenNews by rememberSaveable { mutableIntStateOf(opening.news?.let { if (it) 0 else NEWS } ?: memory.seen) }
     val news = listOfNotNull(
+        NewsItem(10, "Heart rate of the whole day", "And of every day before. Tap your heart rate on the first screen.") { live = true },
         NewsItem(9, "Your day at a glance", "Recovery, sleep, strain and more on the first screen. Swipe left for the assistant.") { tab = Tab.HOME },
         NewsItem(8, "All of it behind the +", "Every page and everything you can add, in one list.") { sheet = Sheet.ADD },
         NewsItem(7, "Touch any graph", "Tap it or slide along it to see the value and time at that point.") { daysBack = 0; page = Page.TIMELINE },
@@ -932,7 +940,7 @@ internal fun OpenBandApp(
                         addNight?.let { Pair(if (day?.night == null) "Add last night" else "Correct last night", it) },
                     ),
                     listOf(
-                        group("Today", main("All of today", day?.let(::recordedText).orEmpty(), Tab.TODAY), timelineEntry, energyEntry, stressEntry, stepsEntry, caloriesEntry, breathingEntry),
+                        group("Today", Tile("Heart rate", liveData?.bpm?.let { "$it bpm now" } ?: "All days", "") { live = true }, main("All of today", day?.let(::recordedText).orEmpty(), Tab.TODAY), timelineEntry, energyEntry, stressEntry, stepsEntry, caloriesEntry, breathingEntry),
                         group(
                             "Sleep", main("Sleep", day?.night?.let { duration(it.asleepMs ?: it.inBedMs) } ?: "Not measured", Tab.SLEEP), needEntry,
                             alarmEntry?.let { Tile("Wake alarm", it.alarm?.takeIf { a -> a.enabled }?.time?.show() ?: "Off", "", it.onOpen) }, clockEntry, phoneEntry,
