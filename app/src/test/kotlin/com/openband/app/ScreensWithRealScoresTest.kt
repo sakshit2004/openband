@@ -150,7 +150,7 @@ class ScreensWithRealScoresTest {
         val seen = mutableMapOf<String, List<String>>()
         fun look(name: String) { seen[name] = phone.look("$prefix-$name") }
         phone.tap("Look at past days")
-        look("glance"); phone.go("All of today"); look("today")
+        look("glance"); phone.go("Heart rate"); look("heart"); phone.tap("Back"); phone.go("All of today"); look("today")
         phone.go("Sleep tonight"); look("sleep-tonight"); phone.tap("Back")
         phone.go("Health"); look("health")
         phone.tap(STRESS_NOTE.first { it in phone.texts() }); look("stress"); phone.tap("Back")
@@ -309,6 +309,7 @@ class ScreensWithRealScoresTest {
             assertTrue("\"$t\" is not on $screen: ${seen[screen]}", seen.getValue(screen).any { t in it })
         }
         has("glance", "Out of 100", "8h 00m", "Aim for")
+        has("heart", "Lowest", "Highest", "Earlier days", "Resting")
         has("today", "Out of 100", "In bed by")
         has("sleep-tonight", "is what you need tonight.", "To wake up at 07:00, your usual time.")
         has("health", "Going down", "In your usual range")
