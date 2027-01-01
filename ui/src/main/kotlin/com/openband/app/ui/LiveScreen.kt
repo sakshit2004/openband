@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -34,6 +35,8 @@ import com.openband.app.model.HeartSample
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** The highest, lowest and average of a day, from averages over whole minutes so that one odd beat is no record. */
 internal data class HeartDay(val low: Int, val lowAt: Long, val high: Int, val highAt: Long, val average: Int)
@@ -44,6 +47,9 @@ internal fun heartDay(samples: List<HeartSample>): HeartDay? {
     val high = minutes.maxBy { it.second }
     return HeartDay(low.second.roundToInt(), low.first, high.second.roundToInt(), high.first, minutes.map { it.second }.average().roundToInt())
 }
+
+/** A day worked out for drawing. At a reading a second that is too much to do while the screen is drawn. */
+private class DrawnDay(val line: HeartLine, val sums: HeartDay?)
 
 /** What of a day the graph shows. Only a running day has the two short ones. */
 private enum class Stretch(val label: String, val ms: Long?) { DAY("24 hours", null), HOUR("1 hour", 60 * MINUTE), LAST_MINUTE("1 minute", MINUTE) }
@@ -61,6 +67,11 @@ internal fun LiveScreen(live: LiveData?, band: BandState, date: LocalDate, today
     val isToday = date == today
     var stretch by rememberSaveable { mutableStateOf(Stretch.DAY) }
     var all by rememberSaveable { mutableStateOf(false) }
+    val drawn by produceState<DrawnDay?>(null, day) {
+        if (day != null) value = withContext(Dispatchers.Default) {
+            DrawnDay(HeartLine(day.startMs, date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), 288, day.samples), heartDay(day.samples))
+        }
+    }
     val scroll = rememberScrollState()
     LaunchedEffect(date) { scroll.scrollTo(0) }
     Surface(Modifier.fillMaxSize(), color = palette.surface, contentColor = palette.ink) {
@@ -80,17 +91,17 @@ internal fun LiveScreen(live: LiveData?, band: BandState, date: LocalDate, today
                 }
                 val shown = if (isToday) stretch else Stretch.DAY
                 val now = live?.nowMs ?: day?.endMs
-                val line = remember(day, shown, if (shown == Stretch.DAY) null else live) {
+                val line = remember(day, drawn, shown, if (shown == Stretch.DAY) null else live) {
                     when {
                         shown == Stretch.LAST_MINUTE -> live?.let { HeartLine(it.nowMs - LIVE_CHART_MS, it.nowMs + 1, 20, it.recent) }
+                        shown == Stretch.DAY -> drawn?.line
                         day == null -> null
-                        shown == Stretch.HOUR -> {
+                        else -> {
                             val end = live?.nowMs ?: day.endMs
                             val newest = day.samples.lastOrNull()?.timeMs ?: 0
                             // The day is read once a minute, the last minute comes straight from the band.
                             HeartLine(end - 60 * MINUTE, end + 1, 60, day.samples + live?.recent.orEmpty().filter { it.timeMs > newest })
                         }
-                        else -> HeartLine(day.startMs, date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), 288, day.samples)
                     }
                 }
                 if (line != null && line.runs.isNotEmpty()) {
@@ -112,14 +123,14 @@ internal fun LiveScreen(live: LiveData?, band: BandState, date: LocalDate, today
                         }
                         marks.forEach { Text(it, Modifier.padding(horizontal = 4.dp), style = Type.small) }
                     }
-                } else if (day != null) {
+                } else if (day != null && drawn != null) {
                     Text(if (isToday) "Nothing recorded in this time yet." else "No heart rate was recorded on this day.", Modifier.padding(start = Gutter, end = Gutter, top = 24.dp), style = Type.headline)
                     Text("The band has to be on, with the phone nearby.", Modifier.padding(start = Gutter, end = Gutter, top = 10.dp, bottom = 24.dp), style = Type.lead)
                 }
                 Spacer(Modifier.height(12.dp))
             }
             Column(Modifier.padding(horizontal = Gutter)) {
-                val sums = remember(day) { day?.samples?.let(::heartDay) }
+                val sums = drawn?.sums
                 if (day != null && sums != null) {
                     Row(Modifier.fillMaxWidth().padding(top = 20.dp), Arrangement.spacedBy(12.dp)) {
                         Figure("Lowest", "${sums.low}", "at ${clock(sums.lowAt, zone)}", Modifier.weight(1f))
