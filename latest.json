@@ -1,0 +1,12 @@
+{
+  "versionCode": 24,
+  "versionName": "0.18.0",
+  "notes": [
+    "The heart rate page shows the whole day, with the lowest, average and highest. Touch the graph to see any moment.",
+    "Go back through every earlier day the band recorded, with the arrows or from the list. Nothing is deleted unless you do it.",
+    "Fixed: the home screen widget could rarely keep showing older values."
+  ],
+  "file": "openband-0.18.0.apk",
+  "size": 30978470,
+  "sha256": "0191d214ea1c9ab5a82977933d0156fc27a74d79d246af91f8db0a8918842204"
+}
