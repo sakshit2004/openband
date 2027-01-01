@@ -190,7 +190,7 @@ internal fun FoodScreen(entries: List<FoodEntry>?, date: LocalDate, today: Local
             val sums = (FOOD_DAYS - 1 downTo 0).map { days[date.minusDays(it)]?.sumOf(FoodNumbers::kcal)?.sum?.roundToInt() }
             if (sums.any { it != null }) {
                 SectionTitle("Two weeks", Modifier.padding(top = 28.dp))
-                Bars(sums, 120.dp, "Calories eaten on each of 14 days", Modifier.padding(top = 16.dp), Field.effortDeep, palette.rule, at = { dayText(date.minusDays(FOOD_DAYS - 1 - it)) }, missing = "No calories logged") { kcalText(it.toDouble()) }
+                Bars(sums, 120.dp, "Calories eaten on each of 14 days", Modifier.padding(top = 16.dp), Field.effortDeep, palette.rule, at = { dayText(date.minusDays(FOOD_DAYS - 1 - it)) }, missing = { "No calories logged" }) { kcalText(it.toDouble()) }
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
                     Text(date.minusDays(FOOD_DAYS - 1).show("d MMM"), style = Type.small, color = palette.muted)
                     Text(if (date == today) "Today" else date.show("d MMM"), style = Type.small, color = palette.muted)

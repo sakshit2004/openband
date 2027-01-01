@@ -47,7 +47,7 @@ private const val SHOWN_GAP_MS = 15 * MINUTE
 internal fun moments(day: DayData, journal: List<JournalEntry>, sets: List<StrengthSet>, from: Elsewhere, exercise: List<ImportedWorkout>, zone: ZoneId, taps: List<Measurement> = emptyList()): List<Moment> {
     val marked = marks(taps, journal).map { Moment(it.first().timeMs, null, "You tapped your band", null, Field.heartDeep, it) }
     val night = day.night?.let { n ->
-        Moment(n.startMs, n.endMs, if (n.asleepMs != null) "Asleep" else "Night", n.asleepMs?.let { "${duration(it)} asleep" + if (isPartial(n, day.gaps)) " in the part that was recorded" else "" } ?: "${duration(n.inBedMs)} from falling asleep to waking up", Field.asleep)
+        Moment(n.startMs, n.endMs, if (n.asleepMs != null) "Asleep" else "Night", n.asleepMs?.let { "${duration(it)} asleep" + if (day.partial) " in the part that was recorded" else "" } ?: "${duration(n.inBedMs)} from falling asleep to waking up", Field.asleep)
     }
     val naps = day.metrics?.naps.orEmpty().map { Moment(it.startMs, it.endMs, "Likely nap", duration(it.asleepMs ?: it.inBedMs), Field.asleep) }
     val workouts = day.workouts.map { w ->

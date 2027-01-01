@@ -113,6 +113,7 @@ class ScreensTest {
         Shot("home-few", "Tell me everything.", "Needs your birth year", "How did I sleep this week?") { Demo(Opening(Tab.AI), DemoDay.FEW, profile = blank, assistant = DemoAssistant(true)) },
         Shot("home-dark", "You slept 7h 06m and worked out.", dark = true) { Demo(Opening(Tab.AI), DemoDay.YEAR, profile = athlete, assistant = DemoAssistant(true, earlier = demoOldChat)) },
         Shot("home-large", "60", fontScale = 1.5f) { Demo(Opening(Tab.AI), DemoDay.YEAR, profile = athlete, assistant = DemoAssistant(true, earlier = demoOldChat)) },
+        Shot("home-part", "Sleep, part", "Part of last night is missing.") { Demo(Opening(Tab.AI), DemoDay.PATCHY_NIGHT, assistant = DemoAssistant(true, earlier = demoOldChat)) },
         Shot("home-lost", "Lost the band at 17:35. Trying again.") { Demo(Opening(Tab.AI), state = BandState.Reconnecting(demoNow - 5 * MINUTE), assistant = DemoAssistant(true, earlier = demoChat)) },
         Shot("today-dark", "71", dark = true) { Demo() },
         Shot("today-large", "71", fontScale = 1.5f) { Demo() },

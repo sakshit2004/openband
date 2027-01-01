@@ -54,7 +54,10 @@ internal fun lanesFor(night: SleepSession): List<Lane> {
     }
 }
 
-internal fun certainty(night: SleepSession, gaps: List<RecordingGap>, recovery: Double?, corrected: Boolean = false): String {
+internal fun certainty(night: SleepSession, gaps: List<RecordingGap>, recovery: Double?, corrected: Boolean = false, zone: ZoneId, around: List<RecordingGap> = emptyList()): String {
+    around.maxByOrNull { it.endMs - it.startMs }?.let {
+        return "Not very. Nothing was recorded from ${clock(it.startMs, zone)} to ${clock(it.endMs, zone)}, and your heart rate was just as calm on the other side. You probably slept longer. If so, edit the times."
+    }
     val hole = missingMs(gaps, night.startMs, night.endMs)
     if (hole >= PARTIAL_NIGHT_MS) {
         return (if (corrected) "You set the times yourself. " else "Not very. ") + "${duration(hole)} of this night was not recorded" + if (recovery == null) ", so recovery is not scored." else "."
@@ -109,7 +112,7 @@ internal fun SleepScreen(day: DayData?, history: List<DailyMetrics>, zone: ZoneI
                     return@Column
                 }
                 val asleep = night.asleepMs
-                val partial = isPartial(night, day.gaps)
+                val partial = day.partial
                 Text(duration(asleep ?: night.inBedMs), Modifier.padding(top = 16.dp).semantics { heading() }, style = Type.hero)
                 val usual = history.filter { it.date < day.date }.mapNotNull { it.sleep?.asleepMs?.toDouble() }.takeIf { it.size >= 3 }?.average()
                 Text(
@@ -155,7 +158,7 @@ internal fun SleepScreen(day: DayData?, history: List<DailyMetrics>, zone: ZoneI
                 else if (score == null && asleep == null && !partial) Text("No sleep score, because too little of this night could be read.", Modifier.padding(top = 20.dp))
                 Card(Field.nightPanel, Field.nightInk, Modifier.padding(top = 24.dp)) {
                     Text("How sure is this?", Modifier.semantics { heading() }, style = Type.card)
-                    Text(certainty(night, day.gaps, day.recovery, corrected), Modifier.padding(top = 8.dp))
+                    Text(certainty(night, day.gaps, day.recovery, corrected, zone, day.holesAround), Modifier.padding(top = 8.dp))
                 }
                 ImportedNight(whoop, zone)
                 Naps(day.metrics?.naps.orEmpty(), zone)

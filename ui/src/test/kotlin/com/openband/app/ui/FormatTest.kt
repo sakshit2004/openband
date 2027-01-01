@@ -96,4 +96,23 @@ class FormatTest {
         assertEquals("Part of last night is missing.", partial.title)
         assertEquals("The band was not connected from 02:00 to 04:00. Recovery is not scored.", partial.detail)
     }
+
+    @Test fun `a hole at the edge of a night counts only with calm readings on its other side`() {
+        fun beats(from: Long, to: Long, bpm: Int) = (from until to step MINUTE).map { HeartSample(it, bpm) }
+        val before = SleepSession(4 * hour, 8 * hour, listOf(StageSpan(4 * hour, 8 * hour, SleepStage.ASLEEP)), 0.5)
+        val hole = RecordingGap(2 * hour, 4 * hour - 5 * MINUTE)
+        val asleep = beats(4 * hour, 8 * hour, 52)
+        assertEquals(listOf(hole), holesAround(before, listOf(hole), beats(0, 2 * hour, 54) + asleep))
+        assertEquals("Awake before the band came off", emptyList<RecordingGap>(), holesAround(before, listOf(hole), beats(0, 2 * hour, 68) + asleep))
+        assertEquals("Put on at bedtime", emptyList<RecordingGap>(), holesAround(before, listOf(hole), asleep))
+        assertEquals("Too short", emptyList<RecordingGap>(), holesAround(before, listOf(RecordingGap(4 * hour - 20 * MINUTE, 4 * hour)), beats(0, 4 * hour - 20 * MINUTE, 54) + asleep))
+        val after = RecordingGap(8 * hour, 9 * hour)
+        assertEquals(listOf(after), holesAround(before, listOf(after), asleep + beats(9 * hour, 10 * hour, 53)))
+        assertEquals("Up in between", emptyList<RecordingGap>(), holesAround(before, listOf(after), asleep + beats(9 * hour, 10 * hour, 75)))
+
+        val day = DayData(demoToday, true, 0, 10 * hour, DailyMetrics(demoToday, sleep = before, coverage = 0.8), emptyList(), listOf(hole), emptyList(), holesAround = listOf(hole))
+        val line = headline(day, emptyList(), demoZone)
+        assertEquals("Part of last night is missing.", line.title)
+        assertEquals("The band was not connected from 02:00 to 03:55. Recovery is not scored.", line.detail)
+    }
 }

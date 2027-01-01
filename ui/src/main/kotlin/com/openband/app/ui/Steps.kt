@@ -61,7 +61,7 @@ internal fun stepsAverage(recent: List<Int?>): String {
 
 /** @param hours the last [STEP_DAYS] days */
 @Composable
-internal fun StepsScreen(access: StepsAccess, hours: List<Measurement>, today: LocalDate, zone: ZoneId, onAllow: () -> Unit, onBack: () -> Unit) {
+internal fun StepsScreen(access: StepsAccess, hours: List<Measurement>, today: LocalDate, /** The hour it is. */ hour: Int, zone: ZoneId, onAllow: () -> Unit, onBack: () -> Unit) {
     val palette = LocalPalette.current
     val days = stepDays(hours, zone)
     val now = days[today]
@@ -73,7 +73,7 @@ internal fun StepsScreen(access: StepsAccess, hours: List<Measurement>, today: L
                     now != null -> {
                         Text(count(now), Modifier.semantics { heading() }, style = Type.hero)
                         Text("steps so far today, counted by your phone", style = Type.lead)
-                        Bars(stepHours(hours, today, zone), 110.dp, "Steps for each hour of today", Modifier.padding(top = 16.dp), at = { "%02d:00 to %02d:00".format(Locale.ROOT, it, it + 1) }) { "${count(it)} steps" }
+                        Bars(stepHours(hours, today, zone), 110.dp, "Steps for each hour of today", Modifier.padding(top = 16.dp), at = { "%02d:00 to %02d:00".format(Locale.ROOT, it, it + 1) }, missing = { if (it > hour) "Still to come" else "Not measured" }) { "${count(it)} steps" }
                         Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) { listOf("00:00", "12:00", "24:00").forEach { Text(it, style = Type.small) } }
                     }
                     access == StepsAccess.ALLOWED -> {
@@ -120,12 +120,12 @@ internal fun StepsScreen(access: StepsAccess, hours: List<Measurement>, today: L
 
 /** One bar for each slot. A slot without a value gets a dot on the ground line instead of a bar. */
 @Composable
-internal fun Bars(values: List<Int?>, height: Dp, description: String, modifier: Modifier = Modifier, colour: Color = Field.ink, ground: Color = Field.effortDeep, /** The day or time of a slot. */ at: (Int) -> String, /** For a slot without a value. */ missing: String = "Not measured", show: (Int) -> String) {
+internal fun Bars(values: List<Int?>, height: Dp, description: String, modifier: Modifier = Modifier, colour: Color = Field.ink, ground: Color = Field.effortDeep, /** The day or time of a slot. */ at: (Int) -> String, /** For a slot without a value. */ missing: (Int) -> String = { "Not measured" }, show: (Int) -> String) {
     val known = values.filterNotNull()
     val words = if (known.isEmpty()) "$description, none measured" else "$description, up to ${show(known.max())}"
     val top = (known.maxOrNull() ?: 0).coerceAtLeast(1)
     fun Density.tall(size: Size, v: Int): Float = if (v <= 0) 0f else ((size.height - 6.dp.toPx()) * v / top).coerceAtLeast(3.dp.toPx())
-    val readings = Readings(values.size, { size, i -> Place((i + 0.5f) * size.width / values.size, values[i]?.let { size.height - 6.dp.toPx() - tall(size, it) }) }) { i -> Reading(values[i]?.let(show) ?: missing, at(i)) }
+    val readings = Readings(values.size, { size, i -> Place((i + 0.5f) * size.width / values.size, values[i]?.let { size.height - 6.dp.toPx() - tall(size, it) }) }) { i -> Reading(values[i]?.let(show) ?: missing(i), at(i)) }
     Chart(height, words, modifier, readings) {
         val slot = size.width / values.size
         val gap = 2.dp.toPx()
