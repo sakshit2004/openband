@@ -293,7 +293,7 @@ internal fun ScreenTimeScreen(nights: List<ScreenTime?>, today: LocalDate, onBac
                 Text("Last two weeks", Modifier.padding(top = 28.dp).semantics { heading() }, style = Type.section)
                 Text(screenAverage(nights), Modifier.padding(top = 4.dp))
                 if (nights.any { it != null }) {
-                    Bars(nights.map { it?.minutes }, 120.dp, "Phone use before each of the last 14 nights", Modifier.padding(top = 16.dp), Field.asleep, dim) { "$it min" }
+                    Bars(nights.map { it?.minutes }, 120.dp, "Phone use before each of the last 14 nights", Modifier.padding(top = 16.dp), Field.asleep, dim, at = { "Night to ${dayText(today.minusDays(nights.size - 1L - it))}" }, missing = "Not known") { "$it min" }
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
                         Text(today.minusDays(nights.size - 1L).show("d MMM"), style = Type.small)
                         Text("Last night", style = Type.small)

@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -31,6 +32,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.openband.app.model.DailyMetrics
 import com.openband.app.model.ImportedDay
@@ -92,6 +94,7 @@ internal fun TrendsScreen(rows: List<DailyMetrics>, imported: List<ImportedDay>,
                             if (known.isEmpty()) null else "${known.size} of $days days measured, from ${measure.show(known.min())} to ${measure.show(known.max())}",
                             if (others.isEmpty()) null else "${others.size} ${if (others.size == 1) "day" else "days"} from $source, from ${measure.show(others.min())} to ${measure.show(others.max())}",
                         ).joinToString(),
+                        measure, today, source,
                     )
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
                         Text(today.minusDays(days - 1L).show(dated), style = Type.small)
@@ -121,7 +124,7 @@ internal fun TrendsScreen(rows: List<DailyMetrics>, imported: List<ImportedDay>,
                 second?.let { m ->
                     val own = series(rows, today, days, m.read)
                     fun whole(of: Measure) = List(days) { i -> elsewhere[today.minusDays(days - 1L - i)]?.let(of.other) }
-                    Compared(measure, values to whole(measure), m, own to whole(m), source)
+                    Compared(measure, values to whole(measure), m, own to whole(m), source, today)
                 }
                 Text(if (second == null) "Compare with" else "Compared with", Modifier.padding(top = 20.dp), style = Type.strong)
                 FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
@@ -193,7 +196,7 @@ private const val TOGETHER_DAYS = 10
 
 /** Each pair holds this app's own values and those from an export. The two are never mixed when they are compared. */
 @Composable
-private fun Compared(first: Measure, values: Pair<List<Double?>, List<Double?>>, second: Measure, others: Pair<List<Double?>, List<Double?>>, source: String?) {
+private fun Compared(first: Measure, values: Pair<List<Double?>, List<Double?>>, second: Measure, others: Pair<List<Double?>, List<Double?>>, source: String?, today: LocalDate) {
     Text(second.label, Modifier.padding(top = 24.dp).semantics { heading() }, style = Type.section)
     val own = others.first
     val theirs = others.second.mapIndexed { i, v -> if (own[i] == null) v else null }
@@ -205,7 +208,7 @@ private fun Compared(first: Measure, values: Pair<List<Double?>, List<Double?>>,
     }
     val all = (own + theirs).filterNotNull()
     Text("${second.show(known.average())} on average" + if (fromOwn) "" else ", from $source", Modifier.padding(top = 4.dp))
-    TrendChart(own, theirs, known.average(), "${second.label}, ${all.size} of ${own.size} days, from ${second.show(all.min())} to ${second.show(all.max())}")
+    TrendChart(own, theirs, known.average(), "${second.label}, ${all.size} of ${own.size} days, from ${second.show(all.min())} to ${second.show(all.max())}", second, today, source)
     val ours = together(values.first, own)
     val same = ours ?: together(values.second, others.second)
     val a = first.label.lowercase()
@@ -227,15 +230,24 @@ private fun DayRow(cells: List<String>, first: TextStyle, rest: TextStyle, colou
 }
 
 @Composable
-private fun TrendChart(values: List<Double?>, theirs: List<Double?>, average: Double, description: String) {
-    Canvas(Modifier.fillMaxWidth().padding(top = 20.dp).height(150.dp).semantics { contentDescription = description }) {
-        val known = (values + theirs).filterNotNull()
-        val low = known.min()
-        val span = (known.max() - low).takeIf { it > 0 } ?: 1.0
-        val r = (if (values.size > 30) 1.5.dp else if (values.size > 14) 3.dp else 4.5.dp).toPx()
-        val bottom = size.height - 30.dp.toPx()
-        fun x(i: Int) = r + i * (size.width - 2 * r) / (values.size - 1)
-        fun y(v: Double) = (bottom - (v - low) / span * (bottom - 2 * r)).toFloat()
+private fun TrendChart(values: List<Double?>, theirs: List<Double?>, average: Double, description: String, measure: Measure, today: LocalDate, source: String?) {
+    val known = (values + theirs).filterNotNull()
+    val low = known.min()
+    val span = (known.max() - low).takeIf { it > 0 } ?: 1.0
+    val dot = if (values.size > 30) 1.5.dp else if (values.size > 14) 3.dp else 4.5.dp
+    fun Density.across(size: Size, i: Int) = dot.toPx() + i * (size.width - 2 * dot.toPx()) / (values.size - 1)
+    fun Density.up(size: Size, v: Double): Float = (size.height - 30.dp.toPx()).let { bottom -> (bottom - (v - low) / span * (bottom - 2 * dot.toPx())).toFloat() }
+    val readings = Readings(values.size, { size, i -> Place(across(size, i), (values[i] ?: theirs[i])?.let { up(size, it) }) }) { i ->
+        val value = (values[i] ?: theirs[i])?.let(measure.show)
+        Reading(
+            if (value == null) "No data" else if (values[i] == null) "$value, from $source" else value,
+            dayText(today.minusDays(values.size - 1L - i), year = values.size > LONG),
+        )
+    }
+    Chart(150.dp, description, Modifier.padding(top = 20.dp), readings) {
+        val r = dot.toPx()
+        fun x(i: Int) = across(size, i)
+        fun y(v: Double) = up(size, v)
         val middle = y(average)
         drawLine(Field.trendRule, Offset(0f, middle), Offset(size.width, middle), 1.5.dp.toPx())
         val stroke = (if (values.size > LONG) 1.5.dp else 2.5.dp).toPx()
@@ -247,7 +259,7 @@ private fun TrendChart(values: List<Double?>, theirs: List<Double?>, average: Do
         }
         line(theirs, elsewhereColour)
         line(values, Field.trendInk)
-        if (values.size > LONG) return@Canvas
+        if (values.size > LONG) return@Chart
         values.indices.filter { values[it] == null && theirs[it] == null }.forEach { drawCircle(Field.trendInk, r, Offset(x(it), size.height - r - 1.dp.toPx()), style = Stroke(1.5.dp.toPx())) }
     }
 }

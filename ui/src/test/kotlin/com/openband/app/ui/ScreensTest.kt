@@ -159,7 +159,7 @@ class ScreensTest {
         Shot("insight", "Only a hint", "Based on", "Try going to bed a little earlier tonight.") { Sheet { InsightCard(demoInsight, Modifier.padding(20.dp)) } },
         Shot("today-year", "Sleep tonight", "8h 37m", "Stress today", "Going down", "Your week") { Demo(day = DemoDay.YEAR, profile = athlete) },
         Shot("today-few", "3 of 7 nights so far", "3 of 7 nights", "Add it", "See your usual range") { Demo(day = DemoDay.FEW, profile = blank) },
-        Shot("today-news", "28 new things", "Recovery", "Strain") { Demo(Opening(news = true)) },
+        Shot("today-news", "30 new things", "Recovery", "Strain") { Demo(Opening(news = true)) },
         Shot("tonight-one-night", "At least 8h 00m", "is what you need tonight. Sleep you still owe is not in here yet, because that takes two recorded nights in a row. Strain is not in here. It needs your birth year or highest heart rate.", "Needs two nights in a row", "Needs your birth year") { BandTheme { SleepNeedScreen(SleepNeed(480, null, null, 0), null, false, false, demoNow, demoZone, false, {}, {}, {}) } },
         Shot("health-tab-year", "Health monitor", "Stress through the day", "Over time") { Demo(Opening(Tab.HEALTH), DemoDay.YEAR, profile = athlete) },
         Shot("health-tab-few", "Usual range: 3 of 7 nights", "3 of 7 nights so far") { Demo(Opening(Tab.HEALTH), DemoDay.FEW, profile = blank) },
@@ -244,7 +244,7 @@ class ScreensTest {
         Shot("health-tab-outside", "Health monitor") { outside(Opening(Tab.HEALTH)) },
         Shot("today-outside", "Calories", "Body clock", "Phone before bed") { outside(Opening()) },
         Shot("food-year", "At least", "940", "1 of 3 meals has no calories, so the real sum is higher. Some of it is an estimate.", "Two weeks") { logs(Opening(page = Page.FOOD)) },
-        Shot("food-few", "Nothing logged today.", "Add food or a drink", absent = "Two weeks") { Demo(Opening(page = Page.FOOD), DemoDay.FEW, profile = blank) },
+        Shot("food-few", "Nothing logged today.", "Tell the assistant", "Type it in yourself", absent = "Two weeks") { Demo(Opening(page = Page.FOOD), DemoDay.FEW, profile = blank) },
         Shot("food-dark", "At least", dark = true, fontScale = 1.5f) { logs(Opening(page = Page.FOOD)) },
         Shot("food-form", "What did you have?", "Oats with berries", "Numbers, if you know them", absent = "Delete this meal") { Sheet { FoodForm(null, demoFood().all.value, demoToday, demoNow, demoZone, {}, {}, {}) } },
         Shot("food-form-past", "Set", "What did you have?") { Sheet { FoodForm(null, emptyList(), demoToday.minusDays(2), demoNow, demoZone, {}, {}, {}) } },
@@ -354,9 +354,12 @@ class ScreensTest {
         tapConfirm(activity) { current = it }
         correctConfirmed(activity) { current = it }
         talk(activity) { current = it }
+        tell(activity) { current = it }
+        touch(activity) { current = it }
         longTalk(activity) { current = it }
         oldTalk(activity) { current = it }
         speak(activity) { current = it }
+        record(activity) { current = it }
         tapHealth(activity) { current = it }
         tapAdd(activity) { current = it }
         closeNews(activity) { current = it }
@@ -582,9 +585,97 @@ class ScreensTest {
         follow(view) { "Saved" in words(view) }
         shoot(activity, "chat-saved")
         assertEquals(demoDrafts - demoDrafts[1], assistant.stored)
-        tap(view, "Undo")
+        tap(view, "Undo all")
         follow(view) { "Taken back. Nothing from this is saved." in words(view) }
         assertEquals(emptyList<Draft>(), assistant.stored)
+    }
+
+    /** What is clear is saved at once next to a question, one entry or all of it can go again, and the food page leads here. */
+    private fun tell(activity: ComponentActivity, show: (Shot) -> Unit) {
+        val reply = AssistantReply("A strong lunch break. Your heart rate averaged 131 while you lifted. When did you go to bed?", true, listOf("23:00", "Leave it out"), demoTold)
+        val assistant = DemoAssistant(true, reply).apply { byItself = true }
+        show(Shot("tell") { Demo(Opening(page = Page.FOOD), DemoDay.FEW, assistant = assistant) })
+        val view = activity.window.decorView
+        follow(view) { "Tell the assistant" in words(view) }
+        tap(view, "Tell the assistant")
+        follow(view) { "How did I sleep this week?" in words(view) }
+        tap(view, "How did I sleep this week?")
+        follow(view) { "Saved" in words(view) }
+        shoot(activity, "chat-stored")
+        assertTrue("${words(view)}", setOf("Undo all", "23:00", "Two eggs on toast").all { it in words(view) } && "Understood so far" !in words(view))
+        tap(view, "Remove Water, 500 ml")
+        follow(view) { "500 ml" !in words(view) }
+        assertEquals(demoTold - demoTold[1], assistant.stored)
+        assertTrue("Saved" in words(view))
+        tap(view, "Undo all")
+        follow(view) { "Taken back. Nothing from this is saved." in words(view) }
+        assertEquals(emptyList<Draft>(), assistant.stored)
+    }
+
+    /** With a finger: a tap, a slide, a hold, and a move up that must scroll the page instead. */
+    private fun touch(activity: ComponentActivity, show: (Shot) -> Unit) {
+        val view = activity.window.decorView
+        val density = activity.resources.displayMetrics.density
+        fun charts(): List<SemanticsNode> {
+            fun walk(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::walk)
+            return roots(view).flatMap { walk(it.semanticsOwner.rootSemanticsNode) }.filter { it.config.getOrNull(SemanticsActions.SetProgress) != null }
+        }
+        fun said() = charts().first().config[SemanticsProperties.StateDescription]
+        fun send(action: Int, downAt: Long, x: Float, y: Float) {
+            val event = android.view.MotionEvent.obtain(downAt, android.os.SystemClock.uptimeMillis(), action, x, y, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+            shadowOf(Looper.getMainLooper()).idleFor(20, TimeUnit.MILLISECONDS)
+        }
+        /** [path] in shares of the chart, from where the finger lands to where it lifts. */
+        fun finger(vararg path: Pair<Float, Float>, holdMs: Long = 0, lift: Boolean = true) {
+            val box = charts().first().boundsInWindow
+            fun x(p: Pair<Float, Float>) = box.left + p.first * box.width
+            fun y(p: Pair<Float, Float>) = box.top + p.second * box.height
+            val downAt = android.os.SystemClock.uptimeMillis()
+            send(android.view.MotionEvent.ACTION_DOWN, downAt, x(path[0]), y(path[0]))
+            if (holdMs > 0) shadowOf(Looper.getMainLooper()).idleFor(holdMs, TimeUnit.MILLISECONDS)
+            path.toList().zipWithNext { a, b -> (1..8).forEach { i -> val at = a.first + (b.first - a.first) * i / 8 to a.second + (b.second - a.second) * i / 8; send(android.view.MotionEvent.ACTION_MOVE, downAt, x(at), y(at)) } }
+            if (lift) send(android.view.MotionEvent.ACTION_UP, downAt, x(path.last()), y(path.last()))
+        }
+        show(Shot("touch") { Demo(Opening(page = Page.TIMELINE), DemoDay.YEAR, profile = athlete) })
+        follow(view) { charts().isNotEmpty() }
+        assertEquals("No point chosen", said())
+        finger(0.3f to 0.5f)
+        follow(view)
+        val first = said()
+        assertTrue(first, Regex("\\d+ bpm, Average, \\d\\d:\\d\\d to \\d\\d:\\d\\d").matches(first))
+        shoot(activity, "touch-day")
+        finger(0.3f to 0.5f)
+        assertEquals("The same place again puts it away", "No point chosen", said())
+        finger(0.3f to 0.5f, 0.7f to 0.5f)
+        val slid = said()
+        assertTrue("$first, then $slid", slid != first && slid != "No point chosen")
+        finger(0.3f to 0.5f, holdMs = 600)
+        assertEquals("Holding reads too", first, said())
+        charts().first().config[SemanticsActions.SetProgress].action!!(0f)
+        settle()
+        assertTrue(said(), said() != first)
+        show(Shot("touch scroll") { full(Opening()) })
+        follow(view) { charts().isNotEmpty() }
+        finger(0.3f to 0.9f, 0.3f to -1.5f)
+        assertEquals("Moving up scrolls and reads nothing", "No point chosen", said())
+        assertTrue(scrollers(view).any { (it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: 0f) > 20 * density })
+
+        // Each of the others, touched near its end.
+        listOf(
+            "stress" to Opening(page = Page.STRESS), "energy" to Opening(page = Page.ENERGY), "fitness" to Opening(page = Page.FITNESS), "trends" to Opening(page = Page.TRENDS),
+            "steps" to Opening(page = Page.STEPS), "food" to Opening(page = Page.FOOD), "load" to Opening(page = Page.LOAD), "sleep" to Opening(Tab.SLEEP), "today" to Opening(), "live" to Opening(live = true),
+        ).forEach { (name, opening) ->
+            show(Shot("touch $name") { if (name == "food") logs(opening) else full(opening) })
+            follow(view) { charts().isNotEmpty() }
+            assertTrue("$name has no chart", charts().isNotEmpty())
+            charts().forEach { it.config[SemanticsActions.SetProgress].action!!(it.config[SemanticsProperties.ProgressBarRangeInfo].range.endInclusive * 0.9f) }
+            settle()
+            println("TOUCHED $name: ${charts().map { it.config[SemanticsProperties.StateDescription] }}")
+            assertTrue(name, charts().none { it.config[SemanticsProperties.StateDescription] == "No point chosen" })
+            shoot(activity, "touch-$name")
+        }
     }
 
     /** Opens at the newest message, loads older ones on the way up, and is cleared only after a second yes. */
@@ -617,6 +708,7 @@ class ScreensTest {
 
     /** What was said is sent once, or kept in the text field. It is never lost. */
     private fun speak(activity: ComponentActivity, show: (Shot) -> Unit) {
+        activity.getSharedPreferences("screens", 0).edit().putBoolean("record voice", false).commit()
         val assistant = DemoAssistant(true, AssistantReply("Good to know."))
         val voice = DemoVoice()
         show(Shot("speak") { Demo(Opening(Tab.AI), assistant = assistant, voice = voice) })
@@ -715,6 +807,67 @@ class ScreensTest {
         assertTrue("Open settings" !in words(view))
     }
 
+    /** Asked once, then the whole message is recorded. What was said survives a failure and leaving the tab. */
+    private fun record(activity: ComponentActivity, show: (Shot) -> Unit) {
+        val saved = activity.getSharedPreferences("screens", 0)
+        saved.edit().remove("record voice").commit()
+        val assistant = DemoAssistant(true, AssistantReply("Good to know."))
+        val voice = DemoVoice()
+        val mic = "Talk to the assistant"
+        show(Shot("record") { Demo(Opening(Tab.AI), assistant = assistant, voice = voice) })
+        val view = activity.window.decorView
+        follow(view)
+        tap(view, mic)
+        follow(view) { "Yes, record it" in words(view) }
+        shoot(activity, "voice-record-ask")
+        assertEquals("Nothing is heard before the answer", null, voice.online)
+        tap(view, "Yes, record it")
+        follow(view) { voice.recording }
+        assertTrue(voice.recording)
+        follow(view) { words(view).any { it.startsWith("Listening, 0:0") } }
+        shoot(activity, "voice-recording")
+        assertTrue("${words(view)}", words(view).any { it.startsWith("Listening, 0:0") })
+        voice.said = "a whole long message"
+        voice.trouble = VoiceProblem.OFFLINE
+        tap(view, "Stop and send")
+        follow(view) { "Try again" in words(view) }
+        shoot(activity, "voice-try-again")
+        assertTrue("The recording is kept", voice.state.value is VoiceState.Problem)
+        tap(view, "Try again")
+        follow(view) { "Try again" in words(view) }
+        assertTrue("${words(view)}", "Try again" in words(view))
+        voice.trouble = null
+        tap(view, "Try again")
+        follow(view) { "Good to know." in words(view) }
+        assertEquals(listOf("a whole long message"), assistant.sent)
+        // One that ended by itself, such as with a phone call, comes back with its words.
+        tap(view, mic)
+        follow(view)
+        voice.state.value = VoiceState.Problem(VoiceProblem.FAILED, "until the phone rang")
+        follow(view) { "until the phone rang" in typed(view) }
+        assertTrue("until the phone rang" in typed(view) && "Try again" !in words(view))
+        tap(view, "Send")
+        follow(view) { assistant.sent.size == 2 }
+        // Not asked twice, and leaving finishes the recording into the text field.
+        tap(view, mic)
+        follow(view)
+        voice.said = "and one more thing"
+        tap(view, "Sleep")
+        follow(view)
+        tap(view, "AI")
+        follow(view) { "and one more thing" in typed(view) }
+        assertTrue("and one more thing" in typed(view))
+        voice.state.value = VoiceState.Writing
+        follow(view) { "Writing it down" in words(view) }
+        assertTrue("Writing it down" in words(view))
+        voice.state.value = VoiceState.Off
+        show(Shot("record setting") { Demo(Opening(page = Page.AI_SETUP), assistant = assistant, voice = voice) })
+        follow(view) { "Record voice messages" in words(view) }
+        toggle(view, "Record voice messages")
+        follow(view)
+        assertEquals(false, ScreenMemory(activity).record)
+    }
+
     /** Fills in the only text field. */
     private fun type(root: View, text: String) {
         fun walk(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::walk)
@@ -794,8 +947,8 @@ class ScreensTest {
         val view = activity.window.decorView
         val app: @Composable () -> Unit = { OpenBandApp(DemoBand(BandState.Connected("Demo", 64, true)), DemoStore(), DemoEngine(), {}, {}, null, { true }, {}, null, {}, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, {}, null, null, null, null, null, null, null, null, Opening(), demoZone, { demoNow }) }
         show(Shot("news", content = app))
-        settle { "12 new things" in words(view) }
-        tap(view, "12 new things")
+        settle { "13 new things" in words(view) }
+        tap(view, "13 new things")
         settle { "What's new" in words(view) }
         assertTrue("Got it" in words(view))
         shoot(activity, "news-open")

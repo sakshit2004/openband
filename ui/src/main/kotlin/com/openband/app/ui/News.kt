@@ -23,12 +23,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** Goes up with every release that has something to show, together with the list in OpenBandApp. */
-internal const val NEWS = 6
+internal const val NEWS = 7
 
 /** What the assistant started to send with each change, oldest first. The setup page says all of it. */
 internal val SENDS = listOf(
     "What the assistant sends has changed. To compare your day with your band, it now also sends the results that fit what you tell it, such as your average heart rate around a time you mention. Your recordings still never leave this phone.",
     "The assistant now remembers lasting things you tell it about yourself, such as your routine or a goal. The list is kept on this phone and goes to OpenRouter with every message. You can see and delete it in the AI setup.",
+    "The assistant now saves what you tell it by itself, and sends more to compare it with your band. With every message also go last night's sleep, recovery, heart rate figures, strain, stress and workouts of today, and what you logged today, including food and water. So do the names of the habits you keep an eye on, and whether you are taking a break. Your goals, habit answers and weight go only when they fit. Recordings, routes, medicine and your cycle log never go.",
 )
 
 /** @param since the [NEWS] it came with, so that a person sees only what they have not closed yet */
@@ -53,6 +54,10 @@ internal class ScreenMemory(context: Context) {
         if (!saved.contains("marks from")) saved.edit().putLong("marks from", now).apply()
         return saved.getLong("marks from", now)
     }
+    /** Whether a voice message is recorded and sent to be written down. null until the person was asked. */
+    var record: Boolean?
+        get() = if (saved.contains("record voice")) saved.getBoolean("record voice", false) else null
+        set(value) = saved.edit().run { if (value == null) remove("record voice") else putBoolean("record voice", value) }.apply()
     var unit: WeightUnit
         get() = if (saved.getString("weight", null) == WeightUnit.LB.word) WeightUnit.LB else WeightUnit.KG
         set(value) = saved.edit().putString("weight", value.word).apply()

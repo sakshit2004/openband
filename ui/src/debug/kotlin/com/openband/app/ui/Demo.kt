@@ -288,6 +288,8 @@ internal class DemoAssistant(on: Boolean = false, private vararg val replies: As
     var stored: List<Draft> = emptyList()
     var check = KeyCheck.ACCEPTED
     var failing = false
+    /** Stores what is clear by itself, also next to a question, as the real one does. */
+    var byItself = false
     /** Holds replies back while true. */
     var waiting = false
     override suspend fun enable(key: String): KeyCheck { if (check == KeyCheck.ACCEPTED) enabled.value = true; return check }
@@ -304,7 +306,8 @@ internal class DemoAssistant(on: Boolean = false, private vararg val replies: As
     }
     fun answer() {
         val reply = replies[minOf(sent.size, replies.size) - 1]
-        add(reply = reply, drafts = if (reply.drafts.isEmpty()) DraftState.CLOSED else if (reply.asking) DraftState.ASKING else DraftState.OFFERED)
+        add(reply = reply, drafts = if (reply.drafts.isEmpty()) DraftState.CLOSED else if (byItself) DraftState.SAVED else if (reply.asking) DraftState.ASKING else DraftState.OFFERED)
+        if (byItself) stored = reply.drafts
         answering.value = false
     }
     private fun change(id: Long, with: (ChatMessage) -> ChatMessage) { all.value = all.value.map { if (it.id == id) with(it) else it } }
@@ -317,6 +320,7 @@ internal class DemoAssistant(on: Boolean = false, private vararg val replies: As
     override suspend fun undo(messageId: Long): Boolean { stored = emptyList(); change(messageId) { it.copy(drafts = DraftState.TAKEN_BACK) }; return true }
     override suspend fun leaveOut(messageId: Long, draft: Draft) = change(messageId) { m ->
         val left = m.reply!!.drafts - draft
+        if (m.drafts == DraftState.SAVED) stored = left
         m.copy(reply = m.reply!!.copy(drafts = left), drafts = if (left.isEmpty()) DraftState.LEFT_OUT else m.drafts)
     }
     val about = MutableStateFlow(emptyList<Remembered>())
@@ -335,8 +339,13 @@ internal class DemoVoice(var first: VoiceState = VoiceState.Listening("", 0f)) :
     override val state = MutableStateFlow<VoiceState>(VoiceState.Off)
     var online: Boolean? = null
     var said: String? = null
-    override fun start(allowOnline: Boolean) { online = allowOnline; state.value = first }
-    override suspend fun finish(): String? { state.value = said?.let { VoiceState.Off } ?: VoiceState.Problem(VoiceProblem.NOTHING_HEARD); return said }
+    var recording = false
+    /** How a recording ends before it is written down, if not well. */
+    var trouble: VoiceProblem? = null
+    override fun start(allowOnline: Boolean, record: Boolean) { online = allowOnline; recording = record; state.value = first }
+    private fun written(): String? { state.value = trouble?.let { VoiceState.Problem(it) } ?: VoiceState.Off; return said.takeIf { trouble == null } }
+    override suspend fun again() = written()
+    override suspend fun finish(): String? { if (recording) return written(); state.value = said?.let { VoiceState.Off } ?: VoiceState.Problem(VoiceProblem.NOTHING_HEARD); return said }
     override fun cancel() { state.value = VoiceState.Off }
 }
 
@@ -351,6 +360,17 @@ internal val demoDrafts: List<Draft> = listOf(
     Draft.Journal(JournalEntry(demoNow, JournalKind.ENERGY, 2.0, "tired")),
     Draft.Journal(JournalEntry(demoToday.time(11, 0), JournalKind.MEAL, 1.0, "had breakfast")),
     Draft.Exercise(LoggedWorkout(demoToday.minusDays(1).time(18, 0), demoToday.minusDays(1).time(18, 45), "Run")),
+)
+
+/** What one message about a day becomes. */
+internal val demoTold: List<Draft> = listOf(
+    Draft.Food(FoodEntry(demoToday.time(8, 30), "Two eggs on toast", FoodNumbers(kcal = 340.0, proteinG = 18.0, from = NumbersFrom.ESTIMATE))),
+    Draft.Measured(Measurement(demoToday.time(9, 0), MeasurementKind.WATER_ML, 500.0, "person"), "a bottle of water"),
+    Draft.Exercise(
+        LoggedWorkout(demoToday.time(12, 0), demoToday.time(12, 50), "Strength training"),
+        List(3) { StrengthSet(0, "Bench press", 8, 60.0, demoToday.time(12, 10 + it)) } + listOf(StrengthSet(0, "Pull-up", 10, null, demoToday.time(12, 30)), StrengthSet(0, "Pull-up", 8, null, demoToday.time(12, 33))),
+    ),
+    Draft.Journal(JournalEntry(demoNow, JournalKind.ENERGY, 1.0, "exhausted")),
 )
 
 internal val demoInsight = Insight(

@@ -257,7 +257,7 @@ internal fun StrengthScreen(sets: List<StrengthSet>, unit: WeightUnit, today: Lo
                 val first = sets.minOf { it.date(zone) }
                 val volume = weeks.map { from -> if (from.plusWeeks(1) <= first) null else (volumeKg(sets.filter { it.date(zone) >= from && it.date(zone) < from.plusWeeks(1) }) / unit.kg).roundToInt() }
                 Text("${count(volume.last() ?: 0)} ${unit.word} so far this week", Modifier.padding(top = 8.dp), style = Type.card)
-                Bars(volume, 110.dp, "Weight lifted in each of the last $WEEKS weeks, in ${unit.word}", Modifier.padding(top = 12.dp), Field.effort, palette.rule)
+                Bars(volume, 110.dp, "Weight lifted in each of the last $WEEKS weeks, in ${unit.word}", Modifier.padding(top = 12.dp), Field.effort, palette.rule, at = { "Week of ${weeks[it].show("d MMM")}" }, missing = "Nothing logged yet") { "${count(it)} ${unit.word}" }
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
                     Text("Week of ${weeks.first().show("d MMM")}", style = Type.small, color = palette.muted)
                     Text("This week", style = Type.small, color = palette.muted)
