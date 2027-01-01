@@ -87,6 +87,7 @@ class OpenBandApplication : Application() {
             store, corrections, workoutLog, band.store as ChatStore, openRouter, scope,
             engine = engine, measurements = band.measurements, imports = band.store as ImportStore, personal = band.store as PersonalStore,
             plans = plans, foods = foods, strength = band.store as StrengthStore,
+            haptics = band.haptics, reminders = reminders, training = training,
         )
     }
 
