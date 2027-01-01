@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.openband.app.model.StrainTarget
 
 /** The line between two parts of the same grid. */
 @Composable
@@ -61,6 +62,13 @@ internal data class Score(val name: String, val value: String?, val note: String
 
 /** One line worth reading today, and the page that says more. */
 internal data class Remark(val title: String, val text: String?, val onOpen: () -> Unit)
+
+/** Under the strain so far. Easy weeks give no range worth aiming for. */
+internal fun strainNote(target: StrainTarget?): String = when {
+    target?.isRange != true -> "Out of 21"
+    whole(target.low) == whole(target.high) -> "Aim for about ${whole(target.low)}"
+    else -> "Aim for ${whole(target.low)} to ${whole(target.high)}"
+}
 
 internal const val GLANCE_CELLS = 6
 

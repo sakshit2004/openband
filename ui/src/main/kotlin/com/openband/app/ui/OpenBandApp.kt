@@ -815,10 +815,11 @@ internal fun OpenBandApp(
                         Score(
                             if (day?.partial == true) "Sleep, part" else "Sleep", night?.let { duration(it.asleepMs ?: it.inBedMs) },
                             if (night == null) "Not measured" else usual { it.sleep?.asleepMs?.toDouble() }?.let { "Average ${duration(it.roundToLong())}" } ?: if (night.asleepMs == null) "From falling asleep to waking up" else "Asleep",
-                            night?.asleepMs?.takeIf { needMin != null }?.let { it.toFloat() / (needMin!! * MINUTE) }, Field.night, Field.nightInk,
+                            // Half a night against a whole need would look like a short one.
+                            night?.asleepMs?.takeIf { needMin != null && !day.partial }?.let { it.toFloat() / (needMin!! * MINUTE) }, Field.night, Field.nightInk,
                         ) { daysBack = 0; tab = Tab.SLEEP },
                         Score(
-                            "Strain", m?.strain?.let(::decimal), if (m?.strain == null) strainReason(profile, recorded) else target?.takeIf { !resting }?.let { "Aim for ${whole(it.low)} to ${whole(it.high)}" } ?: "Out of 21",
+                            "Strain", m?.strain?.let(::decimal), if (m?.strain == null) strainReason(profile, recorded) else strainNote(target.takeIf { !resting }),
                             m?.strain?.let { it.toFloat() / 21 }, Field.effort, Field.ink,
                         ) { daysBack = 0; tab = Tab.STRAIN },
                     ),
