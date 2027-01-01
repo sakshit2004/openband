@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.net.ConnectivityManager
 import android.os.Bundle
 import android.speech.ModelDownloadListener
 import android.speech.RecognitionListener
@@ -54,8 +53,8 @@ class PhoneVoice(private val context: Context, private val transcriber: Transcri
         recording.cancel()
         when {
             context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED -> dictation.problem(VoiceProblem.NO_PERMISSION)
-            // Without a network, the phone's own recognizer still works.
-            record && transcriber != null && (transcriber as? LanguageModel)?.enabled?.value != false && online() -> recording.start(PhoneMicrophone { work -> context.mainExecutor.execute(work) }, transcriber)
+            // Also without a network: the recording waits for a second try, and the assistant needs one anyway.
+            record && transcriber != null && (transcriber as? LanguageModel)?.enabled?.value != false -> recording.start(PhoneMicrophone { work -> context.mainExecutor.execute(work) }, transcriber)
             allowOnline && SpeechRecognizer.isRecognitionAvailable(context) -> {
                 val language = wanted().first()
                 dictation.start { AndroidRecognizer(SpeechRecognizer.createSpeechRecognizer(context), intent(language)) }
@@ -82,8 +81,6 @@ class PhoneVoice(private val context: Context, private val transcriber: Transcri
     }
 
     override fun cancel() { preparing?.cancel(); dictation.cancel(); recording.cancel() }
-
-    private fun online() = context.getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
 
     private fun elsewhere() = if (SpeechRecognizer.isRecognitionAvailable(context)) VoiceProblem.ONLINE_ONLY else VoiceProblem.NOT_AVAILABLE
 

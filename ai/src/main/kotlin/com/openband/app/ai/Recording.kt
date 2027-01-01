@@ -5,14 +5,10 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioRecordingConfiguration
-import android.media.MediaCodec
-import android.media.MediaCodecInfo
-import android.media.MediaFormat
 import android.media.MediaRecorder
 import com.openband.app.model.AssistantProblem
 import com.openband.app.model.VoiceProblem
 import com.openband.app.model.VoiceState
-import java.io.ByteArrayOutputStream
 import kotlin.concurrent.thread
 import kotlin.math.log10
 import kotlin.math.sqrt
@@ -26,7 +22,7 @@ import kotlinx.coroutines.launch
 
 /** Turns a whole recording into text. Fails with a [ModelException]. */
 interface Transcriber {
-    /** @param audio AAC with ADTS headers */
+    /** @param audio FLAC, 16 kHz, one channel. Empty text when nobody speaks in it. */
     suspend fun transcribe(audio: ByteArray): String
 }
 
@@ -57,17 +53,19 @@ internal class WholeMessage(private val scope: CoroutineScope, private val state
     private var startedMs = 0L
     private var heardMs = 0L
     private var heard = false
+    private var quietest = 1f
 
     val active get() = microphone != null || writing?.isActive == true
 
     fun start(microphone: Microphone, transcriber: Transcriber) {
         cancel()
         this.transcriber = transcriber
-        startedMs = now(); heardMs = startedMs; heard = false
+        startedMs = now(); heardMs = startedMs; heard = false; quietest = 1f
         val opened = microphone.open(object : Microphone.Listener {
             override fun level(value: Float) {
                 if (this@WholeMessage.microphone !== microphone) return
-                if (value >= SOUND) { heard = true; heardMs = now() }
+                if (value > 0f) quietest = minOf(quietest + DRIFT, value)
+                if (value >= SOUND || value - quietest >= RISE) { heard = true; heardMs = now() }
                 state.value = VoiceState.Listening("", value)
             }
             override fun lost() { if (this@WholeMessage.microphone === microphone) endedBy(VoiceProblem.MICROPHONE_BUSY) }
@@ -139,14 +137,18 @@ internal class WholeMessage(private val scope: CoroutineScope, private val state
     private companion object {
         /** Speech close to the phone is well above this, a quiet room below. */
         const val SOUND = 0.25f
+        /** Some phones record speech far more quietly. It still stands out by about 8 dB from the silence around it. */
+        const val RISE = 0.16f
+        /** Ten times a second, so that a room that became louder counts as the new silence after a while. */
+        const val DRIFT = 0.002f
         const val SILENCE_MS = 3 * 60_000L
         const val LONGEST_MS = 15 * 60_000L
     }
 }
 
-/** Records speech as AAC in memory, about 250 kB a minute. */
+/** Records speech in memory, about 1 MB a minute, without losing any of the sound to compression. */
 internal class PhoneMicrophone(private val onMain: (() -> Unit) -> Unit) : Microphone {
-    private val out = ByteArrayOutputStream()
+    private val sound = Flac(RATE)
     @Volatile private var running = false
     private var worker: Thread? = null
 
@@ -157,18 +159,8 @@ internal class PhoneMicrophone(private val onMain: (() -> Unit) -> Unit) : Micro
         if (smallest <= 0) return false
         // A buffer of two seconds, so that a busy phone loses nothing.
         val record = try { AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(smallest, RATE * 4)) } catch (_: IllegalArgumentException) { return false }
-        val codec = try {
-            MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).apply {
-                configure(MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, 1).apply {
-                    setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-                    setInteger(MediaFormat.KEY_BIT_RATE, 32_000)
-                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, CHUNK * 2)
-                }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                start()
-            }
-        } catch (_: Exception) { record.release(); return false }
         val started = record.state == AudioRecord.STATE_INITIALIZED && runCatching { record.startRecording() }.isSuccess && record.recordingState == AudioRecord.RECORDSTATE_RECORDING
-        if (!started) { record.release(); codec.release(); return false }
+        if (!started) { record.release(); return false }
         running = true
         val watcher = object : AudioManager.AudioRecordingCallback() {
             // During a call, Android hands out silence instead of an error.
@@ -179,23 +171,27 @@ internal class PhoneMicrophone(private val onMain: (() -> Unit) -> Unit) : Micro
         record.registerAudioRecordingCallback({ onMain(it::run) }, watcher)
         worker = thread(name = "voice") {
             val samples = ShortArray(CHUNK)
-            var done = 0L
             try {
                 while (running) {
                     val n = record.read(samples, 0, CHUNK)
                     if (n < 0) { onMain(listener::lost); break }
                     if (n == 0) continue
-                    encode(codec, samples, n, done * 1_000_000 / RATE, last = false); done += n
+                    sound.add(samples, n)
                     val level = level(samples, n)
                     onMain { if (running) listener.level(level) }
                 }
-                encode(codec, samples, 0, done * 1_000_000 / RATE, last = true)
-            } catch (_: IllegalStateException) {
-                onMain(listener::lost)
+                // The last word can still be on its way when the person taps.
+                var rest = RATE * 2
+                while (rest > 0) {
+                    val n = record.read(samples, 0, CHUNK, AudioRecord.READ_NON_BLOCKING)
+                    if (n <= 0) break
+                    sound.add(samples, n); rest -= n
+                }
             } finally {
+                runCatching { record.stop() }
+                sound.end()
                 runCatching { record.unregisterAudioRecordingCallback(watcher) }
-                runCatching { record.stop() }; record.release()
-                runCatching { codec.stop() }; codec.release()
+                record.release()
             }
         }
         return true
@@ -204,32 +200,7 @@ internal class PhoneMicrophone(private val onMain: (() -> Unit) -> Unit) : Micro
     override fun close(): ByteArray {
         running = false
         worker?.join(1_500)
-        return synchronized(out) { out.toByteArray() }
-    }
-
-    private fun encode(codec: MediaCodec, samples: ShortArray, n: Int, timeUs: Long, last: Boolean) {
-        var i: Int
-        do { i = codec.dequeueInputBuffer(20_000); drain(codec, false) } while (i < 0)
-        val buffer = codec.getInputBuffer(i)!!
-        buffer.clear(); buffer.order(java.nio.ByteOrder.nativeOrder()).asShortBuffer().put(samples, 0, n)
-        codec.queueInputBuffer(i, 0, n * 2, timeUs, if (last) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
-        drain(codec, last)
-    }
-
-    private fun drain(codec: MediaCodec, toEnd: Boolean) {
-        val info = MediaCodec.BufferInfo()
-        var empty = 0
-        while (true) {
-            val i = codec.dequeueOutputBuffer(info, if (toEnd) 20_000 else 0)
-            if (i < 0) { if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) continue; if (!toEnd || ++empty > 25) return else continue }
-            if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                val frame = ByteArray(info.size)
-                codec.getOutputBuffer(i)!!.apply { position(info.offset); get(frame) }
-                synchronized(out) { out.write(Adts.header(frame.size)); out.write(frame) }
-            }
-            codec.releaseOutputBuffer(i, false)
-            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
-        }
+        return sound.bytes()
     }
 
     companion object {
@@ -242,14 +213,5 @@ internal class PhoneMicrophone(private val onMain: (() -> Unit) -> Unit) : Micro
             val db = 20 * log10(maxOf(sqrt(sum / n) / 32768, 1e-6))
             return ((db + 60) / 50).toFloat().coerceIn(0f, 1f)
         }
-    }
-}
-
-/** What goes before each AAC frame, so that the recording can be played without a file around it. */
-internal object Adts {
-    /** AAC-LC, 16 kHz, one channel. */
-    fun header(frame: Int): ByteArray {
-        val size = frame + 7
-        return intArrayOf(0xFF, 0xF1, (1 shl 6) or (8 shl 2), (1 shl 6) or (size shr 11), (size shr 3) and 0xFF, ((size and 7) shl 5) or 0x1F, 0xFC).map { it.toByte() }.toByteArray()
     }
 }

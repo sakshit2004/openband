@@ -128,4 +128,13 @@ class DictationTest {
         assertNull(said.await()); assertEquals(VoiceState.Off, state.value); assertNull(w.again())
         w.start(FakeMicrophone(false), out); assertEquals(VoiceState.Problem(VoiceProblem.MICROPHONE_BUSY), state.value)
     }
+
+    @Test fun `a phone that records quietly is still heard`() = runTest {
+        val m = FakeMicrophone(); val w = whole(); w.start(m, Writer())
+        for (v in listOf(0f, 0.02f, 0.03f, 0.19f, 0.02f)) m.to!!.level(v)
+        assertEquals("all of it", w.finish())
+        // A steady hum is no speech, also when the phone gives nothing at first.
+        val hum = FakeMicrophone(); w.start(hum, Writer()); hum.to!!.level(0f); repeat(50) { hum.to!!.level(0.2f) }
+        assertNull(w.finish())
+    }
 }
