@@ -87,8 +87,8 @@ internal fun TilesScreen(tiles: List<Tile>, hidden: Set<String>, onHidden: (Set<
     val palette = LocalPalette.current
     Screen(palette.surface) {
         ColourField(Field.heart) {
-            PageBar("Your Today page", Field.ink, onBack)
-            Text("Pick what you want to see first.", Modifier.padding(start = Gutter, end = Gutter, top = 16.dp, bottom = 24.dp).semantics { heading() }, style = Type.headline)
+            PageBar("All of today", Field.ink, onBack)
+            Text("Pick what \"All of today\" shows.", Modifier.padding(start = Gutter, end = Gutter, top = 16.dp, bottom = 24.dp).semantics { heading() }, style = Type.headline)
         }
         Column(Modifier.padding(start = Gutter, end = Gutter, top = 12.dp)) {
             tiles.forEach { t ->

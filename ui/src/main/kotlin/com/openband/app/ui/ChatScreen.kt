@@ -132,7 +132,7 @@ internal class Composer(text: String = "", online: Boolean = false) {
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalCoroutinesApi::class)
 @Composable
-internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Composer, scope: CoroutineScope, now: () -> Long, zone: ZoneId, unit: WeightUnit, /** Whether voice messages are recorded, null until asked. */ record: Boolean?, onRecord: (Boolean) -> Unit, /** What it began to send that the person has not read about. */ newSends: String?, onSendsRead: () -> Unit, /** What the band says, above the chat. */ strip: @Composable () -> Unit, /** What the day looks like so far, null until it is read. */ words: Headline?, insight: Insight?, onInsight: () -> Unit, onMore: () -> Unit, onSetup: () -> Unit) {
+internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Composer, scope: CoroutineScope, now: () -> Long, zone: ZoneId, unit: WeightUnit, /** Whether voice messages are recorded, null until asked. */ record: Boolean?, onRecord: (Boolean) -> Unit, /** What it began to send that the person has not read about. */ newSends: String?, onSendsRead: () -> Unit, onSetup: () -> Unit) {
     val palette = LocalPalette.current
     val enabled by assistant.enabled.collectAsStateWithLifecycle()
     val answering by assistant.answering.collectAsStateWithLifecycle()
@@ -149,9 +149,6 @@ internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Comp
         failed -= id
         scope.launch { try { if (!work()) failed[id] = problem } finally { storing = null } }
     }
-
-    /** A new day, or a while after the last message, starts with the day and not with an old answer. What was said is above it. */
-    val greets = words != null && !answering && messages.orEmpty().lastOrNull()?.let { now() - it.timeMs > QUIET_MS || Instant.ofEpochMilli(it.timeMs).atZone(zone).toLocalDate() != today } == true
 
     val list = rememberLazyListState()
     val loaded by rememberUpdatedState(messages?.size ?: 0)
@@ -174,23 +171,19 @@ internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Comp
 
     val typing = WindowInsets.isImeVisible
     Surface(Modifier.fillMaxSize(), color = palette.surface, contentColor = palette.ink) {
-        Column(if (typing) Modifier.imePadding() else Modifier.navigationBarsPadding()) {
-            Box(Modifier.statusBarsPadding()) { if (!typing) strip() }
+        Column(if (typing) Modifier.imePadding() else Modifier.navigationBarsPadding().padding(bottom = DockHeight)) {
+            Box(Modifier.statusBarsPadding())
             // Not while typing, when there is too little room for it. It stays until it is closed.
             if (enabled && newSends != null && !typing) SendsCard(newSends, onSendsRead, onSetup)
             if (messages != null && messages.isEmpty()) {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Gutter)) {
-                    if (words != null && !typing) Text(words.title, Modifier.padding(bottom = 24.dp).semantics { heading() }, style = Type.headline)
                     Welcome(enabled, assistant::send, onSetup)
                     if (answering) Working()
                 }
             } else {
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, PaddingValues(start = Gutter, end = Gutter, top = if (greets) 0.dp else Gutter, bottom = Gutter), reverseLayout = true) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, PaddingValues(Gutter), reverseLayout = true) {
                     // Always there, so the list stays at the bottom when a message arrives.
                     item("end") { Box(Modifier.heightIn(min = 1.dp)) { if (answering) Working() } }
-                    if (greets) item("greeting") {
-                        Greeting(words, if (voice != null) "Tap the microphone and tell me what you ate, drank, did or how you feel. I fill in the rest." else "Tell me what you ate, drank, did or how you feel. I fill in the rest.", Modifier.fillParentMaxHeight().padding(top = 24.dp, bottom = 4.dp), insight?.title, onInsight)
-                    }
                     items(rows, { if (it is ChatRowItem.Message) it.message.id else "$it" }) { row ->
                         when (row) {
                             is ChatRowItem.Day -> Text(dayName(row.date, today), Modifier.fillMaxWidth().padding(bottom = 16.dp).semantics { heading() }, style = Type.small, color = palette.muted, textAlign = TextAlign.Center)
@@ -211,7 +204,7 @@ internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Comp
                     }
                 }
             }
-            ComposerBar(composer, voice, scope, answering, assistant, enabled, record, onRecord, onMore)
+            ComposerBar(composer, voice, scope, answering, assistant, enabled, record, onRecord)
         }
     }
 }
@@ -232,7 +225,7 @@ private val retried = setOf(VoiceProblem.OFFLINE, VoiceProblem.FAILED)
 /** Typing, or talking. With nothing typed, the main button is the microphone. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ComposerBar(composer: Composer, voice: VoiceInput?, scope: CoroutineScope, answering: Boolean, assistant: Assistant, enabled: Boolean, record: Boolean?, onRecord: (Boolean) -> Unit, onMore: () -> Unit) {
+private fun ComposerBar(composer: Composer, voice: VoiceInput?, scope: CoroutineScope, answering: Boolean, assistant: Assistant, enabled: Boolean, record: Boolean?, onRecord: (Boolean) -> Unit) {
     val palette = LocalPalette.current
     val activity = LocalActivity.current
     val context = LocalContext.current
@@ -358,7 +351,6 @@ private fun ComposerBar(composer: Composer, voice: VoiceInput?, scope: Coroutine
                 val ready = composer.text.isNotBlank() && !answering
                 GlyphButton(Glyph.SEND, "Send", { assistant.send(composer.text.trim()); composer.text = "" }, if (ready) palette.onStrong else palette.muted, Modifier, if (ready) palette.strong else palette.panel, DockHeight, ready)
             }
-            MoreButton(onMore)
         }
     }
 }

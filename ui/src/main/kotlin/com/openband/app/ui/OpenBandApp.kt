@@ -117,6 +117,7 @@ import com.openband.app.model.WorkoutLogStore
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.roundToLong
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -124,7 +125,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /** The main pages. AI is the first screen, and the others are a step away from it. */
-internal enum class Tab { AI, TODAY, SLEEP, STRAIN, HEALTH }
+internal enum class Tab { HOME, AI, TODAY, SLEEP, STRAIN, HEALTH }
 
 internal enum class Sheet { ADD, JOURNAL, PROFILE, START_WORKOUT, EDIT_WORKOUT, EDIT_SLEEP, GOAL, HABIT, WATER, WEIGHT, MARK, TRIP }
 
@@ -206,7 +207,7 @@ fun OpenBandApp(
     medicines: MedicineLog? = null,
     cycle: CycleLog? = null,
     training: TrainingStore? = null,
-) = OpenBandApp(band, store, engine, onRequestPermissions, onEnableBluetooth, haptics, canRingOnPhone, onPairBand, updateLine, onUpdates, workoutLog, backups, corrections, measurements, assistant, voice, insights, imports, importStore, strength, steps, plans, reminders, widget, goTo, onWentTo, routes, routeRecorder, healthLinks, export, foods, medicines, cycle, training, Opening(if (assistant != null) Tab.AI else Tab.TODAY), ZoneId.systemDefault(), System::currentTimeMillis)
+) = OpenBandApp(band, store, engine, onRequestPermissions, onEnableBluetooth, haptics, canRingOnPhone, onPairBand, updateLine, onUpdates, workoutLog, backups, corrections, measurements, assistant, voice, insights, imports, importStore, strength, steps, plans, reminders, widget, goTo, onWentTo, routes, routeRecorder, healthLinks, export, foods, medicines, cycle, training, Opening(if (assistant != null) Tab.AI else Tab.HOME), ZoneId.systemDefault(), System::currentTimeMillis)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -283,10 +284,10 @@ internal fun OpenBandApp(
         live = goTo == Place.LIVE
         page = if (goTo == Place.SLEEP_NEED) Page.SLEEP_NEED else if (goTo == Place.MEDICINE && medicines != null) Page.MEDICINE else null
         when (goTo) {
-            Place.TODAY, Place.LIVE -> tab = Tab.TODAY
-            Place.JOURNAL -> { tab = Tab.TODAY; sheet = Sheet.JOURNAL }
+            Place.TODAY, Place.LIVE -> tab = Tab.HOME
+            Place.JOURNAL -> { tab = Tab.HOME; sheet = Sheet.JOURNAL }
             Place.SLEEP, Place.SLEEP_NEED -> tab = Tab.SLEEP
-            Place.AI -> tab = if (assistant != null) Tab.AI else Tab.TODAY
+            Place.AI -> tab = if (assistant != null) Tab.AI else Tab.HOME
             Place.HEALTH, Place.MEDICINE -> tab = Tab.HEALTH
         }
         onWentTo()
@@ -450,9 +451,9 @@ internal fun OpenBandApp(
     LaunchedEffect(action == null) { if (action == null) skippedSetup = false }
     val setup = action?.takeIf { !skippedSetup }
 
-    val home = if (assistant != null) Tab.AI else Tab.TODAY
+    val home = Tab.HOME
     val dark = isSystemInDarkTheme()
-    StatusBarIcons(light = setup == null && !live && (tab == Tab.SLEEP || tab == Tab.AI && dark))
+    StatusBarIcons(light = setup == null && !live && (tab == Tab.SLEEP || (tab == Tab.AI || tab == Tab.HOME) && dark))
     BackHandler(enabled = setup == null && (live || tab != home)) { if (live) live = false else { daysBack = 0; tab = home } }
 
     if (setup != null) {
@@ -721,7 +722,8 @@ internal fun OpenBandApp(
     val onWidget: () -> Unit = { sheet = null; if (widget?.canOffer == true) widget.offer() else page = Page.TILES }
     var seenNews by rememberSaveable { mutableIntStateOf(opening.news?.let { if (it) 0 else NEWS } ?: memory.seen) }
     val news = listOfNotNull(
-        if (assistant != null) NewsItem(8, "Starts with the assistant", "Tell it everything. Your scores are at the top, and all the rest is behind the +.") { tab = Tab.AI } else NewsItem(8, "All of it behind the +", "Every page and everything you can add, in one list.") { sheet = Sheet.ADD },
+        NewsItem(9, "Your day at a glance", "Recovery, sleep, strain and more on the first screen. Swipe left for the assistant.") { tab = Tab.HOME },
+        NewsItem(8, "All of it behind the +", "Every page and everything you can add, in one list.") { sheet = Sheet.ADD },
         NewsItem(7, "Touch any graph", "Tap it or slide along it to see the value and time at that point.") { daysBack = 0; page = Page.TIMELINE },
         assistant?.let { NewsItem(7, "Tell it once, and it is logged", "Food, water, weight, workouts and sleep. The assistant fills them in, and you can undo it.") { tab = Tab.AI } },
         trainingEntry?.let { NewsItem(6, "Training plans and routines", "Start running, get stronger, or make your own plan.", it.onOpen) },
@@ -761,7 +763,11 @@ internal fun OpenBandApp(
     val recorded = past.count { it.sleep != null } + if (todayData?.night != null) 1 else 0
     val tell: (() -> Unit)? = if (assistant == null) null else ({ addingFood = false; daysBack = 0; page = null; tab = Tab.AI })
     if (open != null) StatusBarIcons(light = open == Page.BODY_CLOCK)
-    Box(Modifier.fillMaxSize()) {
+    val sideways = Modifier.swipe(
+        onLeft = if (open == null && tab == Tab.HOME && assistant != null) ({ tab = Tab.AI }) else null,
+        onRight = if (open == null && tab == Tab.AI) ({ tab = Tab.HOME }) else null,
+    )
+    Box(Modifier.fillMaxSize().then(if (open == null && (tab == Tab.HOME || tab == Tab.AI)) sideways else Modifier)) {
         if (open == Page.PLAN && planActions != null) PlanScreen(planned, DayFacts(rows.associateBy { it.date }, stepDays(stepHours, zone), workoutDays), today, planActions, closePage)
         else if (open == Page.WATER) WaterScreen(drunk, today, zone, addWater, remove, tell, closePage)
         else if (open == Page.WEIGHT) WeightScreen(weights, unit, today, zone, { sheet = Sheet.WEIGHT }, remove, tell, closePage)
@@ -789,6 +795,58 @@ internal fun OpenBandApp(
             }
         } else if (open == Page.TILES) TilesScreen(todayTiles, hidden, { hidden = it; memory.hiddenTiles = it }, widget, closePage)
         else when (tab) {
+            Tab.HOME -> {
+                val day = todayData
+                val m = day?.metrics
+                fun usual(of: (DailyMetrics) -> Double?) = usualRows.filter { it.date < today }.mapNotNull(of).takeIf { it.size >= 3 }?.average()
+                val night = day?.night
+                val openHealth: () -> Unit = { page = Page.HEALTH }
+                val needMin = need?.baseMin
+                GlanceScreen(
+                    today.show("EEE d MMM"), liveData?.bpm,
+                    listOf(
+                        Score(
+                            "Recovery", day?.recovery?.let(::whole), if (day?.recovery == null) recoveryReason(recorded) else usual { it.recovery }?.let { "Out of 100. Your average is ${whole(it)}." } ?: "Out of 100",
+                            // On the way to the first score, how far it is.
+                            day?.recovery?.let { it.toFloat() / 100 } ?: (recorded.toFloat() / RECOVERY_NIGHTS).takeIf { it < 1 }, Field.heart, Field.ink,
+                        ) { measure = Measure.RECOVERY; trendDays = 14; page = Page.TRENDS },
+                        Score(
+                            if (day?.partial == true) "Sleep, part" else "Sleep", night?.let { duration(it.asleepMs ?: it.inBedMs) },
+                            if (night == null) "Not measured" else usual { it.sleep?.asleepMs?.toDouble() }?.let { "Average ${duration(it.roundToLong())}" } ?: if (night.asleepMs == null) "From falling asleep to waking up" else "Asleep",
+                            night?.asleepMs?.takeIf { needMin != null }?.let { it.toFloat() / (needMin!! * MINUTE) }, Field.night, Field.nightInk,
+                        ) { daysBack = 0; tab = Tab.SLEEP },
+                        Score(
+                            "Strain", m?.strain?.let(::decimal), if (m?.strain == null) strainReason(profile, recorded) else target?.takeIf { !resting }?.let { "Aim for ${whole(it.low)} to ${whole(it.high)}" } ?: "Out of 21",
+                            m?.strain?.let { it.toFloat() / 21 }, Field.effort, Field.ink,
+                        ) { daysBack = 0; tab = Tab.STRAIN },
+                    ),
+                    glanceCells(
+                        listOfNotNull(
+                            Tile("Resting pulse", m?.restingHr?.let { "${whole(it)} bpm" } ?: NONE, "Needs a night", openHealth),
+                            Tile("Variability", m?.hrvMs?.let { "${whole(it)} ms" } ?: NONE, "Needs a night", openHealth),
+                            stressEntry.copy(title = "Stress"), stepsEntry, needEntry.value.removePrefix("At least ").let { needEntry.copy(title = if (it == needEntry.value) "Sleep tonight" else "Sleep at least", value = it) }, energyEntry.copy(title = "Energy"), caloriesEntry,
+                        ),
+                    ),
+                    remark = day?.let { d ->
+                        val words = headline(d, past, zone)
+                        when {
+                            d.night == null || d.partial -> Remark(words.title, words.detail) { daysBack = 0; tab = if (d.partial) Tab.SLEEP else Tab.TODAY }
+                            looksUnusual(readings) -> Remark("Last night looks different from usual", "See what changed", openHealth)
+                            else -> found.firstOrNull()?.let { Remark(it.title, it.suggestion) { tab = Tab.TODAY } } ?: Remark(words.title, words.detail) { daysBack = 0; tab = Tab.TODAY }
+                        }
+                    },
+                    onDay = { daysBack = 0; tab = Tab.TODAY }, onLive = { live = true },
+                ) {
+                    if (!state.isGood) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                            Text(statusText(state, zone), Modifier.weight(1f), style = Type.strong)
+                            if (needsAction(state)?.action != null) Pill("Fix this", LocalPalette.current.strong, LocalPalette.current.onStrong, fix)
+                        }
+                        HardLine()
+                    }
+                    actions?.running?.let { RunningRow(it, actions.now, actions.onOpen, actions.onFinishLate); HardLine() }
+                }
+            }
             Tab.TODAY -> TodayScreen(
                 todayData, past, journal, liveData, state, profile, zone, alarmEntry, readings,
                 tiles = todayTiles.filter { it.title !in hidden },
@@ -832,31 +890,7 @@ internal fun OpenBandApp(
                     { sheet = Sheet.PROFILE }, onDate,
                 )
             }
-            Tab.AI -> assistant?.let { ChatScreen(it, voice, composer, scope, now, zone, unit, record, onRecord, unreadSends(sendsRead), { readSends(SENDS.size) },
-                strip = {
-                    Column {
-                        BandStrip(
-                            today.show("EEE d MMM"), liveData?.bpm,
-                            listOf(
-                                BandFigure("Recovery", todayData?.recovery?.let(::whole), recoveryReason(recorded)) { measure = Measure.RECOVERY; trendDays = 14; page = Page.TRENDS },
-                                BandFigure(if (todayData?.partial == true) "Sleep, part" else "Sleep", todayData?.night?.let { n -> duration(n.asleepMs ?: n.inBedMs) }, "Not measured") { daysBack = 0; tab = Tab.SLEEP },
-                                BandFigure("Strain", todayData?.metrics?.strain?.let(::decimal), strainReason(profile, recorded)) { daysBack = 0; tab = Tab.STRAIN },
-                            ),
-                            { daysBack = 0; tab = Tab.TODAY }, { live = true },
-                        )
-                        if (!state.isGood) {
-                            Row(Modifier.fillMaxWidth().background(Field.heart).padding(horizontal = Gutter, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                                Text(statusText(state, zone), Modifier.weight(1f), color = Field.ink, style = Type.strong)
-                                if (needsAction(state)?.action != null) Pill("Fix this", Field.ink, Color.White, fix)
-                            }
-                            HardLine()
-                        }
-                        actions?.running?.let { RunningRow(it, actions.now, actions.onOpen, actions.onFinishLate); HardLine() }
-                    }
-                },
-                words = todayData?.let { day -> remember(day, past) { headline(day, past, zone) } },
-                insight = found.firstOrNull(), onInsight = { tab = Tab.TODAY }, onMore = { sheet = Sheet.ADD },
-            ) { page = Page.AI_SETUP } }
+            Tab.AI -> assistant?.let { ChatScreen(it, voice, composer, scope, now, zone, unit, record, onRecord, unreadSends(sendsRead), { readSends(SENDS.size) }) { page = Page.AI_SETUP } }
             Tab.HEALTH -> HealthTab(
                 readings, stressPoints(source, engine, todayData, usualRows).orEmpty(), stressEntry, fitnessEntry,
                 onMonitor = { page = Page.HEALTH },
@@ -865,7 +899,7 @@ internal fun OpenBandApp(
                 more = listOfNotNull(needEntry, breathingEntry, energyEntry, planEntry, medicineEntry, foodEntry, waterEntry, weightEntry, cycleEntry, streakEntry, timelineEntry, clockEntry, phoneEntry, caloriesEntry, readingsEntry, importEntry, linksEntry, exportEntry),
             )
         }
-        if (open == null && tab != Tab.AI) TellBar(if (assistant != null) "Tell the assistant" else "Today", { daysBack = 0; tab = home }, { sheet = Sheet.ADD }, Modifier.align(Alignment.BottomCenter))
+        if (open == null && !(tab == Tab.AI && WindowInsets.isImeVisible)) Dock(tab, assistant != null, { daysBack = 0; tab = home }, { daysBack = 0; tab = Tab.AI }, { sheet = Sheet.ADD }, Modifier.align(Alignment.BottomCenter))
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (open == null) DockHeight + 12.dp else 0.dp))
     }
 
@@ -892,7 +926,7 @@ internal fun OpenBandApp(
                         addNight?.let { Pair(if (day?.night == null) "Add last night" else "Correct last night", it) },
                     ),
                     listOf(
-                        group("Today", main("Today", day?.let(::recordedText).orEmpty(), Tab.TODAY), timelineEntry, energyEntry, stressEntry, stepsEntry, caloriesEntry, breathingEntry),
+                        group("Today", main("All of today", day?.let(::recordedText).orEmpty(), Tab.TODAY), timelineEntry, energyEntry, stressEntry, stepsEntry, caloriesEntry, breathingEntry),
                         group(
                             "Sleep", main("Sleep", day?.night?.let { duration(it.asleepMs ?: it.inBedMs) } ?: "Not measured", Tab.SLEEP), needEntry,
                             alarmEntry?.let { Tile("Wake alarm", it.alarm?.takeIf { a -> a.enabled }?.time?.show() ?: "Off", "", it.onOpen) }, clockEntry, phoneEntry,
@@ -1002,7 +1036,7 @@ internal fun OpenBandApp(
                         cycle?.let { Triple(CYCLE_TITLE, if (cycleOn) "On" else "Off, and hidden everywhere else") { sheet = null; page = Page.CYCLE } },
                         linksEntry?.let { Triple(it.title, it.value) { sheet = null; it.onOpen() } },
                         exportEntry?.let { Triple(it.title, "A page for your doctor, or all tables") { sheet = null; it.onOpen() } },
-                        Triple("Your Today page", "Pick the tiles") { sheet = null; page = Page.TILES },
+                        Triple("All of today", "Pick the tiles") { sheet = null; page = Page.TILES },
                     ),
                     shares = healthLinks != null,
                 )
