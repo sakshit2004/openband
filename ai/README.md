@@ -26,7 +26,7 @@ Pass the `corrections` and `workoutLog` that rescore the affected days.
 - **Memory.** With a `PersonalStore` as the last parameter, lasting things the person says about themselves are kept in their exact words and go along with every message. They are listed by `remembered()`, deleted by `forget(id)`, and both also work in the chat. Clearing the chat keeps them.
 - **Scores.** `ScoreFacts` puts the results of `MetricsEngine` into words: sleep need, strain target, training load, fitness, sleep rhythm, stress, energy and steps. Imported Whoop values are named as Whoop's and never count as the person's usual.
 - **One kept conversation.** Every message is a row in the `ChatStore`, written by `ChatFormat`. Nothing is held in memory: `Talk` repeats the stored steps to go on with unsaved entries after a restart. Undo skips what was changed since.
-- **Voice.** With `start(record = true)`, `WholeMessage` records everything in memory and `OpenRouter.transcribe` turns it into text in one go. The recording is dropped once its text is there, and is never written to a file. Otherwise `PhoneVoice` uses the phone's own recognizer, and `Dictation` joins its short rounds, which can lose words between them.
+- **Voice.** With `start(record = true)`, `WholeMessage` records everything in memory, packed without loss by `Flac`, and `OpenRouter.transcribe` turns it into text in one go. The recording is dropped once its text is there, and is never written to a file. Without a network it waits for another try. Only when the person didn't agree to recording, `PhoneVoice` uses the phone's own recognizer, and `Dictation` joins its short rounds, which can lose words between them.
 - **Insights.** On the phone and without a model. `LinkFinder` puts what the person said beside what the band measured, from the first days on, and calls it no more than that. `PatternFinder` is strict and needs weeks.
 - **What leaves the phone**, only with a key and only to OpenRouter: what the person writes, up to 12 earlier messages from both sides, the entries filled in lately, last night's and today's figures and entries, and the calculated results or journal entries a question needs. When something is to be set up, also the goals, habits, rest days, alarm, reminders, routines and training plan there are, and whether a trip is planned. Stored profile values (except weight, for a question about it), blood pressure and glucose are not sent, only what the person says about them in the chat. Also the recording of a spoken message, if the person agreed to that. Never medicine, cycle data, routes, or the raw heart rate. Requests are limited to providers that don't keep data.
 
@@ -36,4 +36,16 @@ Pass the `corrections` and `workoutLog` that rescore the affected days.
 
 Requests go to the quickest provider under a price limit, and once more without the limit if that fails. The default routing prefers the cheapest one, which took 10 to 17 seconds where others took 1 (2026-12-28).
 
-The transcription models were compared on 2027-01-01 with a made-up message of 66 seconds with pauses and noise. Six of them got every detail. `SPEECH_MODELS` has the one that writes times and amounts as figures, and one from another provider in case it fails.
+Speech was compared on 2027-01-01 with 24 clips of real people talking freely with an accent (one public set of English from Nepal), as recorded and made quiet, echoing and noisy. Share of words wrong, with the set's own transcripts, which have mistakes too, as the truth:
+
+| Model | As recorded | Quiet, echo, noise |
+|---|---|---|
+| google/gemini-helium, told what it listens to | 8% | 19% |
+| google/gemini-4-hydrogen, same | 11% | 27% |
+| microsoft/mai-transcribe-2.5 | 13% | 23% |
+| cohere/transcribe-2 | 13% | 27% |
+| assemblyai/universal-3-6-pro | 14% | 29% |
+| elevenlabs/scribe-v3 (AAC) | 14% | 31% |
+| mistralai/voxtral-small-transcribe-3-1, used before | 17% | 35% |
+
+A few requests of some models failed, so their rows miss up to three clips. Only the mix of quiet and noise did harm: a low level alone, or AAC instead of FLAC, changed little. Synthetic voices are no test: every model got nearly all of their words. `LISTENING_MODEL` comes first and `SPEECH_MODEL` takes over when it fails.

@@ -338,7 +338,9 @@ internal fun OpenBandApp(
     val memory = remember(screenContext) { ScreenMemory(screenContext) }
     var unit by remember(memory) { mutableStateOf(memory.unit) }
     var record by remember(memory) { mutableStateOf(memory.record) }
-    val onRecord: (Boolean) -> Unit = { record = it; memory.record = it }
+    var voiceWriters by remember(memory) { mutableStateOf(memory.voiceWriters) }
+    val knowWriters = { voiceWriters = VOICE_WRITERS; memory.voiceWriters = VOICE_WRITERS }
+    val onRecord: (Boolean) -> Unit = { record = it; memory.record = it; if (it) knowWriters() }
     var setDraft by remember { mutableStateOf<SetDraft?>(null) }
     val lifts = strength?.takeIf { workoutLog != null }?.let { store ->
         StrengthActions(
@@ -813,10 +815,11 @@ internal fun OpenBandApp(
                         Score(
                             if (day?.partial == true) "Sleep, part" else "Sleep", night?.let { duration(it.asleepMs ?: it.inBedMs) },
                             if (night == null) "Not measured" else usual { it.sleep?.asleepMs?.toDouble() }?.let { "Average ${duration(it.roundToLong())}" } ?: if (night.asleepMs == null) "From falling asleep to waking up" else "Asleep",
-                            night?.asleepMs?.takeIf { needMin != null }?.let { it.toFloat() / (needMin!! * MINUTE) }, Field.night, Field.nightInk,
+                            // Half a night against a whole need would look like a short one.
+                            night?.asleepMs?.takeIf { needMin != null && !day.partial }?.let { it.toFloat() / (needMin!! * MINUTE) }, Field.night, Field.nightInk,
                         ) { daysBack = 0; tab = Tab.SLEEP },
                         Score(
-                            "Strain", m?.strain?.let(::decimal), if (m?.strain == null) strainReason(profile, recorded) else target?.takeIf { !resting }?.let { "Aim for ${whole(it.low)} to ${whole(it.high)}" } ?: "Out of 21",
+                            "Strain", m?.strain?.let(::decimal), if (m?.strain == null) strainReason(profile, recorded) else strainNote(target.takeIf { !resting }),
                             m?.strain?.let { it.toFloat() / 21 }, Field.effort, Field.ink,
                         ) { daysBack = 0; tab = Tab.STRAIN },
                     ),
@@ -890,7 +893,10 @@ internal fun OpenBandApp(
                     { sheet = Sheet.PROFILE }, onDate,
                 )
             }
-            Tab.AI -> assistant?.let { ChatScreen(it, voice, composer, scope, now, zone, unit, record, onRecord, unreadSends(sendsRead), { readSends(SENDS.size) }) { page = Page.AI_SETUP } }
+            Tab.AI -> assistant?.let { ChatScreen(it, voice, composer, scope, now, zone, unit, record, onRecord, 
+                listOfNotNull(unreadSends(sendsRead), VOICE_NOTE.takeIf { record == true && voiceWriters != VOICE_WRITERS }).joinToString("\n").ifEmpty { null },
+                { readSends(SENDS.size); if (record == true) knowWriters() },
+            ) { page = Page.AI_SETUP } }
             Tab.HEALTH -> HealthTab(
                 readings, stressPoints(source, engine, todayData, usualRows).orEmpty(), stressEntry, fitnessEntry,
                 onMonitor = { page = Page.HEALTH },

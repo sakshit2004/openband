@@ -160,4 +160,13 @@ class NewScreensTextTest {
     @Test fun `time runs like a clock`() {
         assertEquals(listOf("0:09", "23:41", "1:30:21"), listOf(9_000L, 1_421_000L, 5_421_000L).map(::elapsed))
     }
+
+    @Test fun `the first screen aims only for a range, and shows what was measured first`() {
+        assertEquals("Aim for 11 to 14", strainNote(com.openband.app.model.StrainTarget(11.2, 13.8)))
+        assertEquals("Out of 21", strainNote(com.openband.app.model.StrainTarget(0.0, 0.0)))
+        assertEquals("Out of 21", strainNote(null))
+        assertEquals("Aim for about 11", strainNote(com.openband.app.model.StrainTarget(10.8, 11.3)))
+        val cells = List(8) { Tile("$it", if (it % 2 == 0) NONE else "1", "") {} }
+        assertEquals(listOf("1", "3", "5", "7", "0", "2"), glanceCells(cells).map { it.title })
+    }
 }
