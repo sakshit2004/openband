@@ -150,7 +150,7 @@ class ScreensWithRealScoresTest {
         val seen = mutableMapOf<String, List<String>>()
         fun look(name: String) { seen[name] = phone.look("$prefix-$name") }
         phone.tap("Look at past days")
-        look("today")
+        look("glance"); phone.go("All of today"); look("today")
         phone.go("Sleep tonight"); look("sleep-tonight"); phone.tap("Back")
         phone.go("Health"); look("health")
         phone.tap(STRESS_NOTE.first { it in phone.texts() }); look("stress"); phone.tap("Back")
@@ -286,7 +286,7 @@ class ScreensWithRealScoresTest {
         fun look(name: String) { seen[name] = phone.look("$prefix-$name") }
         phone.tap("Look at past days"); look("medicine"); phone.tap("Taken")
         assertEquals(listOf(DoseAnswer(medicine, today, java.time.LocalTime.MIDNIGHT, true)), runBlocking { app.medicines.doses(today, today).first() })
-        phone.tap("Back"); look("today")
+        phone.tap("Back"); phone.go("All of today"); look("today")
         phone.go("Food"); look("food"); phone.tap("Back")
         app.cycle.setOn(true); settle()
         phone.go("Cycle log"); look("cycle"); phone.tap("Back")
@@ -308,6 +308,7 @@ class ScreensWithRealScoresTest {
         fun has(screen: String, vararg texts: String) = texts.forEach { t ->
             assertTrue("\"$t\" is not on $screen: ${seen[screen]}", seen.getValue(screen).any { t in it })
         }
+        has("glance", "Out of 100", "8h 00m", "Aim for")
         has("today", "Out of 100", "In bed by")
         has("sleep-tonight", "is what you need tonight.", "To wake up at 07:00, your usual time.")
         has("health", "Going down", "In your usual range")
@@ -360,6 +361,7 @@ class ScreensWithRealScoresTest {
         assertTrue("Deleting everything leaves plans behind", runBlocking { app.plans.habits().first().isEmpty() && app.plans.goals().first().isEmpty() })
         seed(3)
         seen = walk("three")
+        has("glance", "3 of 7 nights")
         has("today", "3 of 7 nights")
         has("sleep-tonight", "It learns your usual time after a few nights")
         has("health", "Usual range: 3 of 7 nights")
