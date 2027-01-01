@@ -1,9 +1,14 @@
 package com.openband.app.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,12 +16,14 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -25,17 +32,22 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** The line between two parts of the same grid. */
 @Composable
@@ -44,56 +56,107 @@ internal fun HardLine() = HorizontalDivider(thickness = EdgeWidth, color = Local
 @Composable
 private fun HardSide() = VerticalDivider(Modifier.fillMaxHeight(), EdgeWidth, LocalPalette.current.ink)
 
-/** One figure of the strip at the top of the first screen. [reason] stands in for a value that isn't there. */
-internal data class BandFigure(val name: String, val value: String?, val reason: String, val onOpen: () -> Unit)
+/** One of the three scores. [reason] stands in for a value that isn't there. */
+internal data class Score(val name: String, val value: String?, val note: String?, /** 0..1, null hides the bar. */ val part: Float?, val colour: Color, val ink: Color, val onOpen: () -> Unit)
 
-/** All of the band that the first screen shows: the day, the heart rate now, and three figures. Each opens its own page. */
+/** One line worth reading today, and the page that says more. */
+internal data class Remark(val title: String, val text: String?, val onOpen: () -> Unit)
+
+internal const val GLANCE_CELLS = 6
+
+/** What was measured goes first, in the order given, so that a first look is never mostly blank. */
+internal fun glanceCells(all: List<Tile>): List<Tile> = (all.filter { it.value != NONE } + all.filter { it.value == NONE }).take(GLANCE_CELLS)
+
+/**
+ * The first screen: the day at a glance, without scrolling unless the font is large. Every part opens its own page.
+ *
+ * @param notices what needs attention now, such as a lost band or a running workout
+ */
 @Composable
-internal fun BandStrip(date: String, bpm: Int?, figures: List<BandFigure>, onDay: () -> Unit, onLive: () -> Unit) {
+internal fun GlanceScreen(date: String, bpm: Int?, scores: List<Score>, cells: List<Tile>, remark: Remark?, onDay: () -> Unit, onLive: () -> Unit, notices: @Composable () -> Unit) {
     val palette = LocalPalette.current
-    Column {
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-            Surface(onDay, Modifier.weight(1f), color = Color.Transparent, contentColor = palette.ink) {
-                Box(Modifier.heightIn(min = 48.dp).padding(horizontal = Gutter, vertical = 12.dp), Alignment.CenterStart) { Text(date, style = Type.strong) }
-            }
-            HardSide()
-            Surface(onLive, color = Color.Transparent, contentColor = palette.ink) {
-                Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    Heart(if (bpm != null) Field.heart else palette.rule)
-                    Text(bpm?.let { "$it bpm" } ?: "No signal", style = Type.strong)
+    Surface(Modifier.fillMaxSize(), color = palette.surface, contentColor = palette.ink) {
+        BoxWithConstraints(Modifier.statusBarsPadding().navigationBarsPadding().padding(bottom = DockHeight)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight).height(IntrinsicSize.Max)) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    Surface(onDay, Modifier.weight(1f).fillMaxHeight(), color = Color.Transparent, contentColor = palette.ink) {
+                        Box(Modifier.heightIn(min = 52.dp).padding(horizontal = Gutter, vertical = 12.dp), Alignment.CenterStart) { Text(date, style = Type.card) }
+                    }
+                    HardSide()
+                    Surface(onLive, color = Color.Transparent, contentColor = palette.ink) {
+                        Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                            Heart(if (bpm != null) Field.heart else palette.rule)
+                            Text(bpm?.let { "$it bpm" } ?: "No signal", style = Type.strong)
+                        }
+                    }
                 }
-            }
-        }
-        HardLine()
-        // Three figures share one row, so they stop growing before they no longer fit. TalkBack reads them in full.
-        val density = LocalDensity.current
-        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.15f))) { Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-            figures.forEachIndexed { i, f ->
-                if (i > 0) HardSide()
-                // Hours and minutes are the longest.
-                Surface(f.onOpen, Modifier.weight(if (i == 1) 1.35f else 1f).fillMaxHeight(), color = Color.Transparent, contentColor = palette.ink) {
-                    Column(Modifier.padding(start = if (i == 0) Gutter else 12.dp, end = 8.dp, top = 10.dp, bottom = 12.dp)) {
-                        Text(f.name, style = Type.small)
-                        if (f.value != null) Text(f.value, style = Type.number, maxLines = 1, softWrap = false)
-                        else Text(f.reason, Modifier.padding(top = 2.dp), style = Type.small, color = palette.muted)
+                HardLine()
+                notices()
+                scores.firstOrNull()?.let { ScoreField(it, Type.hero.copy(fontSize = 72.sp, lineHeight = 74.sp), Type.headline, Modifier.fillMaxWidth().weight(1.35f)) }
+                HardLine()
+                Row(Modifier.fillMaxWidth().weight(1f).height(IntrinsicSize.Max)) {
+                    scores.drop(1).forEachIndexed { i, score ->
+                        if (i > 0) HardSide()
+                        ScoreField(score, Type.headline, Type.card, Modifier.weight(1f).fillMaxHeight())
+                    }
+                }
+                HardLine()
+                // Large text gets room instead of being cut.
+                cells.chunked(if (LocalDensity.current.fontScale > 1.2f) 2 else 3).forEach { row ->
+                    Row(Modifier.fillMaxWidth().weight(0.62f).height(IntrinsicSize.Max)) {
+                        row.forEachIndexed { i, cell ->
+                            if (i > 0) HardSide()
+                            Surface(cell.onOpen, Modifier.weight(1f).fillMaxHeight(), color = Color.Transparent, contentColor = palette.ink) {
+                                Column(Modifier.padding(start = if (i == 0) Gutter else 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), Arrangement.SpaceBetween) {
+                                    Text(cell.title, style = Type.small)
+                                    if (cell.value != NONE) Text(cell.value, style = Type.card, maxLines = 1, softWrap = false)
+                                    else Text(cell.note, style = Type.small, color = palette.muted)
+                                }
+                            }
+                        }
+                    }
+                    HardLine()
+                }
+                if (remark != null) Surface(remark.onOpen, Modifier.fillMaxWidth(), color = Color.Transparent, contentColor = palette.ink) {
+                    Column(Modifier.padding(horizontal = Gutter, vertical = 14.dp)) {
+                        Text(remark.title, Modifier.semantics { heading() }, style = Type.card)
+                        if (remark.text != null) Text(remark.text, style = Type.small)
                     }
                 }
             }
-        } }
-        HardLine()
+        }
     }
 }
 
-/** The bottom of every main page except the assistant: the way back to it, and everything else. */
 @Composable
-internal fun TellBar(label: String, onTell: () -> Unit, onMore: () -> Unit, modifier: Modifier) {
+private fun ScoreField(score: Score, size: TextStyle, /** For the reason, when there is no value. */ missing: TextStyle, modifier: Modifier) {
+    Surface(score.onOpen, modifier, color = score.colour, contentColor = score.ink) {
+        Column(Modifier.padding(start = Gutter, end = 12.dp, top = 12.dp, bottom = 14.dp), Arrangement.SpaceBetween) {
+            Text(score.name, style = Type.strong)
+            Column {
+                if (score.value != null) Text(score.value, style = size, maxLines = 1, softWrap = false)
+                if (score.note != null) Text(score.note, style = if (score.value == null) missing else Type.small)
+                if (score.part != null) Canvas(Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp).height(12.dp)) {
+                    drawRect(score.ink, size = Size(this.size.width * score.part.coerceIn(0f, 1f), this.size.height))
+                    drawRect(score.ink, style = Stroke(EdgeWidth.toPx()))
+                }
+            }
+        }
+    }
+}
+
+/** At the bottom of every main page: the day, the assistant, and everything else. */
+@Composable
+internal fun Dock(tab: Tab, assistant: Boolean, onHome: () -> Unit, onAssistant: () -> Unit, onMore: () -> Unit, modifier: Modifier = Modifier) {
     val palette = LocalPalette.current
     Surface(modifier.fillMaxWidth(), color = palette.surface, contentColor = palette.ink) {
         Column {
             HardLine()
             Row(Modifier.navigationBarsPadding().height(DockHeight)) {
-                Surface(onTell, Modifier.weight(1f).fillMaxHeight(), color = Color.Transparent, contentColor = palette.ink) {
-                    Box(Modifier.padding(horizontal = Gutter), Alignment.CenterStart) { Text(label, style = Type.strong) }
+                DockTab("Today", tab == Tab.HOME, onHome, Modifier.weight(1f))
+                if (assistant) {
+                    HardSide()
+                    DockTab("Assistant", tab == Tab.AI, onAssistant, Modifier.weight(1f))
                 }
                 HardSide()
                 MoreButton(onMore)
@@ -103,31 +166,31 @@ internal fun TellBar(label: String, onTell: () -> Unit, onMore: () -> Unit, modi
 }
 
 @Composable
+private fun DockTab(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val palette = LocalPalette.current
+    Surface(selected, onClick, modifier.fillMaxHeight(), color = if (selected) palette.strong else Color.Transparent, contentColor = if (selected) palette.onStrong else palette.ink) {
+        Box(contentAlignment = Alignment.Center) { Text(label, style = Type.strong) }
+    }
+}
+
+/** A sideways swipe between the first two screens. Nothing on them moves sideways by itself. */
+@Composable
+internal fun Modifier.swipe(onLeft: (() -> Unit)?, onRight: (() -> Unit)?): Modifier {
+    val moved = remember { floatArrayOf(0f) }
+    val far = with(LocalDensity.current) { 64.dp.toPx() }
+    val left by rememberUpdatedState(onLeft)
+    val right by rememberUpdatedState(onRight)
+    return draggable(
+        rememberDraggableState { moved[0] += it }, Orientation.Horizontal, onDragStarted = { moved[0] = 0f },
+        onDragStopped = { if (moved[0] < -far) left?.invoke() else if (moved[0] > far) right?.invoke() },
+    )
+}
+
+@Composable
 internal fun MoreButton(onMore: () -> Unit) = GlyphButton(Glyph.PLUS, MORE, onMore, LocalPalette.current.ink, size = DockHeight)
 
 /** What the "+" is called, and the title of what it opens. */
 internal const val MORE = "Everything else"
-
-/** What is known about today before the person said anything, and how to begin. */
-@Composable
-internal fun Greeting(words: Headline?, hint: String, modifier: Modifier = Modifier, insight: String? = null, onInsight: () -> Unit = {}) {
-    val palette = LocalPalette.current
-    Column(modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-        Column {
-            if (words != null) {
-                Text(words.title, Modifier.semantics { heading() }, style = Type.headline)
-                Text(words.detail, Modifier.padding(top = 10.dp), style = Type.lead)
-            }
-            if (insight != null) Surface(onInsight, Modifier.fillMaxWidth().padding(top = 20.dp), color = palette.surface, contentColor = palette.ink, border = edge()) {
-                Row(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    Text(insight, Modifier.weight(1f), style = Type.strong)
-                    Text("Why", style = Type.small, color = palette.muted)
-                }
-            }
-        }
-        Text(hint, Modifier.padding(top = 24.dp), color = palette.muted)
-    }
-}
 
 internal class IndexGroup(val name: String, val rows: List<Tile>)
 

@@ -109,12 +109,13 @@ class ScreensTest {
     private val slept = checkNotNull(correctedNight(demoToday, LocalTime.of(23, 0), LocalTime.of(7, 0), demoNow, demoZone))
     private val shots = listOf(
         Shot("today", "Silent wake alarm", "You slept 7h 12m and worked out.", "71", "73 bpm|68 bpm|67 bpm|69 bpm|66 bpm|70 bpm") { Demo() },
-        Shot("home-year", "You slept 7h 06m and worked out.", "60", "7h 06m", "10.0", "Wed 18 Mar") { Demo(Opening(Tab.AI), DemoDay.YEAR, profile = athlete, assistant = DemoAssistant(true, earlier = demoOldChat), insights = DemoInsights()) },
-        Shot("home-few", "Tell me everything.", "Needs your birth year", "How did I sleep this week?") { Demo(Opening(Tab.AI), DemoDay.FEW, profile = blank, assistant = DemoAssistant(true)) },
-        Shot("home-dark", "You slept 7h 06m and worked out.", dark = true) { Demo(Opening(Tab.AI), DemoDay.YEAR, profile = athlete, assistant = DemoAssistant(true, earlier = demoOldChat)) },
-        Shot("home-large", "60", fontScale = 1.5f) { Demo(Opening(Tab.AI), DemoDay.YEAR, profile = athlete, assistant = DemoAssistant(true, earlier = demoOldChat)) },
-        Shot("home-part", "Sleep, part", "Part of last night is missing.") { Demo(Opening(Tab.AI), DemoDay.PATCHY_NIGHT, assistant = DemoAssistant(true, earlier = demoOldChat)) },
-        Shot("home-lost", "Lost the band at 17:35. Trying again.") { Demo(Opening(Tab.AI), state = BandState.Reconnecting(demoNow - 5 * MINUTE), assistant = DemoAssistant(true, earlier = demoChat)) },
+        Shot("home-year", "Low energy after a short night", "Resting pulse", "60", "7h 06m", "10.0", "Wed 18 Mar") { Demo(Opening(Tab.HOME), DemoDay.YEAR, profile = athlete, assistant = DemoAssistant(true, earlier = demoOldChat), insights = DemoInsights()) },
+        Shot("home-few", "3 of 7 nights", "Needs your birth year") { Demo(Opening(Tab.HOME), DemoDay.FEW, profile = blank, assistant = DemoAssistant(true)) },
+        Shot("home-dark", "You slept 7h 06m and worked out.", dark = true) { Demo(Opening(Tab.HOME), DemoDay.YEAR, profile = athlete, assistant = DemoAssistant(true, earlier = demoOldChat)) },
+        Shot("home-large", "60", fontScale = 1.5f) { Demo(Opening(Tab.HOME), DemoDay.YEAR, profile = athlete, assistant = DemoAssistant(true, earlier = demoOldChat)) },
+        Shot("home-part", "Sleep, part", "Part of last night is missing.") { Demo(Opening(Tab.HOME), DemoDay.PATCHY_NIGHT, assistant = DemoAssistant(true, earlier = demoOldChat)) },
+        Shot("home-first", "Your band is recording.") { Demo(Opening(Tab.HOME), DemoDay.FIRST, profile = blank, assistant = DemoAssistant()) },
+        Shot("home-lost", "Lost the band at 17:35. Trying again.") { Demo(Opening(Tab.HOME), state = BandState.Reconnecting(demoNow - 5 * MINUTE), assistant = DemoAssistant(true, earlier = demoChat)) },
         Shot("today-dark", "71", dark = true) { Demo() },
         Shot("today-large", "71", fontScale = 1.5f) { Demo() },
         Shot("today-patchy", "Part of last night is missing.", "0 of 7 nights|Not measured") { Demo(day = DemoDay.PATCHY_NIGHT) },
@@ -165,7 +166,7 @@ class ScreensTest {
         Shot("insight", "Only a hint", "Based on", "Try going to bed a little earlier tonight.") { Sheet { InsightCard(demoInsight, Modifier.padding(20.dp)) } },
         Shot("today-year", "Sleep tonight", "8h 37m", "Stress today", "Going down", "Your week") { Demo(day = DemoDay.YEAR, profile = athlete) },
         Shot("today-few", "3 of 7 nights so far", "3 of 7 nights", "Add it", "See your usual range") { Demo(day = DemoDay.FEW, profile = blank) },
-        Shot("today-news", "31 new things", "Recovery", "Strain") { Demo(Opening(news = true)) },
+        Shot("today-news", "32 new things", "Recovery", "Strain") { Demo(Opening(news = true)) },
         Shot("tonight-one-night", "At least 8h 00m", "is what you need tonight. Sleep you still owe is not in here yet, because that takes two recorded nights in a row. Strain is not in here. It needs your birth year or highest heart rate.", "Needs two nights in a row", "Needs your birth year") { BandTheme { SleepNeedScreen(SleepNeed(480, null, null, 0), null, false, false, demoNow, demoZone, false, {}, {}, {}) } },
         Shot("health-tab-year", "Health monitor", "Stress through the day", "Over time") { Demo(Opening(Tab.HEALTH), DemoDay.YEAR, profile = athlete) },
         Shot("health-tab-few", "Usual range: 3 of 7 nights", "3 of 7 nights so far") { Demo(Opening(Tab.HEALTH), DemoDay.FEW, profile = blank) },
@@ -219,7 +220,7 @@ class ScreensTest {
         Shot("today-plans", "Goals and habits", "Water", "Weight", "Recorded in a row", "Choose tiles") { planned(Opening()) },
         Shot("reminders", "Only the ones you want.", "Morning report", "Heart rate alerts") { Demo(Opening(page = Page.REMINDERS), reminders = DemoReminders(ReminderSettings(on = ReminderKind.entries.toSet()))) },
         Shot("reminders-blocked", "Android doesn't let this app notify you yet.", "Allow notifications") { Demo(Opening(page = Page.REMINDERS), DemoDay.FEW, profile = blank, reminders = DemoReminders(allowed = false)) },
-        Shot("tiles", "Pick what you want to see first.", "Add the widget") { Demo(Opening(page = Page.TILES)) },
+        Shot("tiles", "Pick what \"All of today\" shows.", "Add the widget") { Demo(Opening(page = Page.TILES)) },
         Shot("tiles-no-offer", "On your home screen", absent = "Add the widget") { Demo(Opening(page = Page.TILES), widget = DemoWidget(false)) },
         Shot("water-year", "logged today", "Glass, 250 ml", "Last two weeks") { planned(Opening(page = Page.WATER)) },
         Shot("water-few", "Nothing logged today.", "Nothing logged yet.") { Demo(Opening(page = Page.WATER), DemoDay.FEW, profile = blank) },
@@ -285,7 +286,7 @@ class ScreensTest {
         Shot("today-sixth-off", "71", absent = "Food") { Demo(foods = null, medicines = null, cycle = null, training = null) },
         Shot("today-fifth-off", "71", absent = "Export") { Demo(routes = null, links = null, export = null) },
         Shot("today-second-off", "71", absent = "Steps") { Demo(imports = null, lifts = null, steps = null) },
-        Shot("today-no-assistant", "71", absent = "Tell the assistant") { Demo(assistant = null) },
+        Shot("today-no-assistant", "71", absent = "Assistant") { Demo(assistant = null) },
         Shot("chat-large", "Tell me everything.", fontScale = 1.5f) { Demo(Opening(Tab.AI)) },
         Shot("chat-no-voice", "Slept around 1, up at 9, tired", absent = "Talk or type") { Demo(Opening(Tab.AI), voice = null) },
         Shot("chat-first", "Tell me everything.", "Turn on AI") { Demo(Opening(Tab.AI)) },
@@ -373,6 +374,7 @@ class ScreensTest {
         talk(activity) { current = it }
         tell(activity) { current = it }
         setUp(activity) { current = it }
+        sideBySide(activity) { current = it }
         touch(activity) { current = it }
         longTalk(activity) { current = it }
         oldTalk(activity) { current = it }
@@ -657,6 +659,43 @@ class ScreensTest {
         assertEquals(listOf(demoSetUp[0]), assistant.stored)
     }
 
+    /** The day, the assistant and back, by swipe, by the bar and by the back button. Each score opens its page. */
+    private fun sideBySide(activity: ComponentActivity, show: (Shot) -> Unit) {
+        show(Shot("side by side") { Demo(Opening(Tab.HOME), DemoDay.YEAR, profile = athlete, assistant = DemoAssistant(true)) })
+        val view = activity.window.decorView
+        fun swipe(from: Float, to: Float) {
+            val start = android.os.SystemClock.uptimeMillis()
+            fun send(action: Int, x: Float, at: Long) = android.view.MotionEvent.obtain(start, start + at, action, x * view.width, view.height * 0.3f, 0).let { view.dispatchTouchEvent(it); it.recycle() }
+            send(android.view.MotionEvent.ACTION_DOWN, from, 0)
+            (1..8).forEach { send(android.view.MotionEvent.ACTION_MOVE, from + (to - from) * it / 8, it * 16L) }
+            send(android.view.MotionEvent.ACTION_UP, to, 150)
+            settle()
+        }
+        fun atHome() = "Resting pulse" in words(view)
+        fun talking() = "Talk or type" in words(view)
+        follow(view) { atHome() }
+        assertTrue(atHome() && !talking())
+        swipe(0.8f, 0.2f)
+        follow(view) { talking() }
+        assertTrue("${words(view)}", talking() && !atHome())
+        swipe(0.2f, 0.8f)
+        follow(view) { atHome() }
+        assertTrue("${words(view)}", atHome())
+        tap(view, "Assistant")
+        follow(view) { talking() }
+        activity.onBackPressedDispatcher.onBackPressed()
+        follow(view) { atHome() }
+        assertTrue("${words(view)}", atHome())
+        listOf("Recovery" to "asleep", "Sleep" to "Edit times", "Strain" to "Time in zones today", "Stress" to "Time at each level", "Resting pulse" to "Health monitor").forEach { (name, inside) ->
+            tap(view, name)
+            follow(view) { !atHome() }
+            assertTrue("$name opens ${words(view)}", !atHome() && (name == "Recovery" || inside in words(view)))
+            activity.onBackPressedDispatcher.onBackPressed()
+            follow(view) { atHome() }
+            assertTrue("Back from $name shows ${words(view)}", atHome())
+        }
+    }
+
     /** With a finger: a tap, a slide, a hold, and a move up that must scroll the page instead. */
     private fun touch(activity: ComponentActivity, show: (Shot) -> Unit) {
         val view = activity.window.decorView
@@ -812,10 +851,10 @@ class ScreensTest {
         voice.first = VoiceState.Listening("half a sentence", 0f)
         tap(view, mic)
         follow(view)
-        tap(view, "Sleep")
+        tap(view, "Today")
         follow(view)
         assertEquals(VoiceState.Off, voice.state.value)
-        tap(view, "Tell the assistant")
+        tap(view, "Assistant")
         follow(view) { "half a sentence" in typed(view) }
         assertTrue("half a sentence" in typed(view))
         tap(view, "Send")
@@ -897,9 +936,9 @@ class ScreensTest {
         tap(view, mic)
         follow(view)
         voice.said = "and one more thing"
-        tap(view, "Sleep")
+        tap(view, "Today")
         follow(view)
-        tap(view, "Tell the assistant")
+        tap(view, "Assistant")
         follow(view) { "and one more thing" in typed(view) }
         assertTrue("and one more thing" in typed(view))
         voice.state.value = VoiceState.Writing
@@ -992,8 +1031,8 @@ class ScreensTest {
         val view = activity.window.decorView
         val app: @Composable () -> Unit = { OpenBandApp(DemoBand(BandState.Connected("Demo", 64, true)), DemoStore(), DemoEngine(), {}, {}, null, { true }, {}, null, {}, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, {}, null, null, null, null, null, null, null, null, Opening(), demoZone, { demoNow }) }
         show(Shot("news", content = app))
-        settle { "14 new things" in words(view) }
-        tap(view, "14 new things")
+        settle { "15 new things" in words(view) }
+        tap(view, "15 new things")
         settle { "What's new" in words(view) }
         assertTrue("Got it" in words(view))
         shoot(activity, "news-open")
@@ -1025,7 +1064,7 @@ class ScreensTest {
         follow(view) { "Got it" !in words(view) }
         show(Shot("sends again", content = app(before)))
         follow(view) { "Assistant" in words(view) }
-        assertTrue("${words(view)}", "Recovery" in words(view) && "Got it" !in words(view))
+        assertTrue("${words(view)}", "Assistant" in words(view) && "Got it" !in words(view))
 
         saved.edit().remove("sends").commit()
         val later = DemoAssistant()
@@ -1036,8 +1075,8 @@ class ScreensTest {
         tap(view, "Turn on")
         follow(view) { "AI is on." in words(view) }
         tap(view, "Back")
-        follow(view) { "Recovery" in words(view) }
-        assertTrue("${words(view)}", "Recovery" in words(view) && "Got it" !in words(view))
+        follow(view) { "Assistant" in words(view) }
+        assertTrue("${words(view)}", "Assistant" in words(view) && "Got it" !in words(view))
     }
 
     /** A habit from the first tap to a goal for it, and a rest that pauses it. */
@@ -1125,7 +1164,7 @@ class ScreensTest {
 
         val memory = ScreenMemory(activity)
         show(Shot("pick tiles") { Demo(Opening(page = Page.TILES)) })
-        follow(view) { "Pick what you want to see first." in words(view) }
+        follow(view) { "Pick what \"All of today\" shows." in words(view) }
         tap(view, "Fitness")
         follow(view)
         assertEquals(setOf("Fitness"), memory.hiddenTiles)
@@ -1142,7 +1181,7 @@ class ScreensTest {
         var went = 0
         show(Shot("go") { Demo(Opening(page = Page.TRENDS), goTo = place.value, onWentTo = { went++; place.value = null }) })
         follow(view) { "Trends" in words(view) }
-        listOf(Place.SLEEP_NEED to "Sleep tonight", Place.HEALTH to "Over time", Place.SLEEP to "Last night", Place.TODAY to "Choose tiles").forEach { (to, seen) ->
+        listOf(Place.SLEEP_NEED to "Sleep tonight", Place.HEALTH to "Over time", Place.SLEEP to "Last night", Place.TODAY to "Resting pulse").forEach { (to, seen) ->
             place.value = to
             follow(view) { seen in words(view) && place.value == null }
             assertTrue("$to shows ${words(view)}", seen in words(view))
