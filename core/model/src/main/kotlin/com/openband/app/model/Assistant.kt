@@ -29,6 +29,8 @@ sealed interface Draft {
     /** Water or weight, see [MeasurementKind]. [words] is what the person said. */
     data class Measured(val measurement: Measurement, val words: String) : Draft
     data class HabitDone(val habit: Habit, val answer: HabitAnswer) : Draft
+    /** A goal, an alarm, a plan or a setting. [title] and [detail] say all there is to show. */
+    data class Change(val title: String, val detail: String, val key: String) : Draft
 }
 
 data class AssistantReply(
