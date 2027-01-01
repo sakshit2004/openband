@@ -77,7 +77,7 @@ internal fun TodayScreen(
                     Text(words.detail, Modifier.padding(top = 10.dp), style = Type.lead)
                 }
                 val chart = remember(day) { dayChart(day) }
-                HeartChart(chart, Field.heartDeep, Field.ink, "Heart rate today, with breaks where nothing was recorded", 120.dp, Modifier.padding(top = 12.dp), markGaps = true)
+                HeartChart(chart, Field.heartDeep, Field.ink, "Heart rate today, with breaks where nothing was recorded", 120.dp, Modifier.padding(top = 12.dp), markGaps = true) { line, i -> heartReading(line, i, zone) }
                 Surface(Modifier.fillMaxWidth(), color = Field.heartDeep, contentColor = Color.White) {
                     Row(Modifier.padding(horizontal = Gutter, vertical = 10.dp), Arrangement.SpaceBetween) {
                         Text(recordedText(day), style = Type.small.copy(fontWeight = Type.strong.fontWeight))
@@ -158,10 +158,10 @@ internal fun TodayScreen(
 }
 
 /** Starts at the first reading on a day that began late, so a first day is not mostly blank. */
-internal fun dayChart(day: DayData): List<List<HeartPoint>> {
-    val first = day.samples.firstOrNull()?.timeMs ?: return emptyList()
+internal fun dayChart(day: DayData): HeartLine? {
+    val first = day.samples.firstOrNull()?.timeMs ?: return null
     val start = if (first - day.startMs > (day.endMs - day.startMs) / 2) first else day.startMs
-    return heartRuns(day.samples, start, day.endMs, slots(start, day.endMs, 200))
+    return HeartLine(start, day.endMs, slots(start, day.endMs, 200), day.samples).takeIf { it.runs.isNotEmpty() }
 }
 
 internal fun recordedText(day: DayData): String {

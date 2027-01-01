@@ -37,6 +37,9 @@ internal fun dayOf(ms: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(ms)
 
 internal fun LocalDate.show(pattern: String): String = format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
 
+/** One day of a chart, in words. */
+internal fun dayText(date: LocalDate, year: Boolean = false): String = date.show(if (year) "d MMM yyyy" else "EEE d MMM")
+
 internal fun List<Double>.meanOrNull(): Double? = if (isEmpty()) null else average()
 
 /** Total length of [gaps] inside a range. */

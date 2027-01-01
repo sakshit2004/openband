@@ -80,10 +80,10 @@ internal fun TimelineScreen(day: DayData?, journal: List<JournalEntry>, sets: Li
             if (day == null) return@ColourField
             DayStepper(if (day.isToday) "Today" else day.date.show("EEE d MMM"), Field.ink, day.date < today, { onDate(day.date.minusDays(1)) }, { onDate(day.date.plusDays(1)) })
             val chart = remember(day) { dayChart(day) }
-            if (chart.isEmpty()) {
+            if (chart == null) {
                 Text("No heart rate was recorded.", Modifier.padding(horizontal = Gutter, vertical = 20.dp).semantics { heading() }, style = Type.headline)
             } else {
-                HeartChart(chart, Field.heartDeep, Field.ink, "Heart rate through the day, with breaks where nothing was recorded", 130.dp, Modifier.padding(top = 12.dp), markGaps = true)
+                HeartChart(chart, Field.heartDeep, Field.ink, "Heart rate through the day, with breaks where nothing was recorded", 130.dp, Modifier.padding(top = 12.dp), markGaps = true) { line, i -> heartReading(line, i, zone) }
                 Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp), Arrangement.SpaceBetween) {
                     Text(clock(day.startMs, zone), style = Type.small)
                     Text(if (day.isToday) "Now" else "24:00", style = Type.small)

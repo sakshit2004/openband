@@ -11,10 +11,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.openband.app.model.Fitness
 import com.openband.app.model.FitnessPoint
@@ -77,17 +79,22 @@ internal fun FitnessScreen(fitness: Fitness?, profile: UserProfile?, onProfile: 
 private fun RestingChart(points: List<FitnessPoint>) {
     val low = points.minOf { it.restingHr }
     val high = points.maxOf { it.restingHr }
-    Canvas(Modifier.fillMaxWidth().padding(top = 20.dp).height(140.dp).semantics { contentDescription = "Resting heart rate, from ${whole(low)} to ${whole(high)} bpm" }) {
-        // At least 6 bpm tall, so a small wobble does not look like a change.
-        val span = maxOf(6.0, high - low)
-        val base = (low + high - span) / 2
-        val first = points.first().date.toEpochDay()
-        val days = (points.last().date.toEpochDay() - first).coerceAtLeast(1)
+    // At least 6 bpm tall, so a small wobble does not look like a change.
+    val span = maxOf(6.0, high - low)
+    val base = (low + high - span) / 2
+    val first = points.first().date.toEpochDay()
+    val days = (points.last().date.toEpochDay() - first).coerceAtLeast(1)
+    fun Density.dot(size: Size, p: FitnessPoint): Offset {
         val stroke = 2.5.dp.toPx()
-        fun at(p: FitnessPoint) = Offset(
+        return Offset(
             stroke + (p.date.toEpochDay() - first).toFloat() / days * (size.width - 2 * stroke),
             (stroke + (1 - (p.restingHr - base) / span) * (size.height - 2 * stroke)).toFloat(),
         )
+    }
+    val readings = Readings(points.size, { size, i -> dot(size, points[i]).let { Place(it.x, it.y) } }) { Reading("${decimal(points[it].restingHr)} bpm", dayText(points[it].date)) }
+    Chart(140.dp, "Resting heart rate, from ${whole(low)} to ${whole(high)} bpm", Modifier.padding(top = 20.dp), readings) {
+        val stroke = 2.5.dp.toPx()
+        fun at(p: FitnessPoint) = dot(size, p)
         points.zipWithNext { a, b ->
             // Longer breaks stay open.
             if (b.date.toEpochDay() - a.date.toEpochDay() <= 7) drawLine(Field.trendInk, at(a), at(b), stroke, StrokeCap.Round)

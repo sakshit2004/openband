@@ -25,12 +25,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.openband.app.model.Measurement
 import com.openband.app.model.MeasurementKind
@@ -105,7 +107,7 @@ internal fun WaterScreen(entries: List<Measurement>, today: LocalDate, zone: Zon
             if (days.isEmpty()) {
                 Text("Nothing logged yet.", Modifier.padding(top = 8.dp), color = palette.muted)
             } else {
-                Bars((13L downTo 0L).map { days[today.minusDays(it)]?.roundToInt() }, 120.dp, "Water for each of the last 14 days", Modifier.padding(top = 16.dp), waterBlue, palette.rule) { waterText(it.toDouble()) }
+                Bars((13L downTo 0L).map { days[today.minusDays(it)]?.roundToInt() }, 120.dp, "Water for each of the last 14 days", Modifier.padding(top = 16.dp), waterBlue, palette.rule, at = { dayText(today.minusDays(13L - it)) }, missing = "Nothing logged") { waterText(it.toDouble()) }
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
                     Text(today.minusDays(13).show("d MMM"), style = Type.small, color = palette.muted)
                     Text("Today", style = Type.small, color = palette.muted)
@@ -122,14 +124,20 @@ private val waterBlue = Color(0xFF4C8FC6)
 
 /** Each entry is a dot. The line only leads from one to the next, since nobody weighs themselves every day. */
 @Composable
-private fun TrendLine(values: List<Double?>, description: String) = Canvas(Modifier.fillMaxWidth().padding(top = 20.dp).height(130.dp).semantics { contentDescription = description }) {
+private fun TrendLine(values: List<Double?>, description: String, read: (Int) -> Reading) {
     val known = values.filterNotNull()
     val span = (known.max() - known.min()).coerceAtLeast(1.0)
     val middle = (known.max() + known.min()) / 2
-    val r = 3.5.dp.toPx()
-    val dots = values.mapIndexedNotNull { i, v -> v?.let { Offset(r + i * (size.width - 2 * r) / (values.size - 1), (size.height / 2 - (it - middle) / span * (size.height - 2 * r)).toFloat()) } }
-    dots.zipWithNext { a, b -> drawLine(Field.trendRule, a, b, 2.dp.toPx(), StrokeCap.Round) }
-    dots.forEach { drawCircle(Field.trendInk, r, it) }
+    val entries = values.indices.filter { values[it] != null }
+    fun Density.dot(size: Size, i: Int): Offset {
+        val r = 3.5.dp.toPx()
+        return Offset(r + i * (size.width - 2 * r) / (values.size - 1), (size.height / 2 - (values[i]!! - middle) / span * (size.height - 2 * r)).toFloat())
+    }
+    Chart(130.dp, description, Modifier.padding(top = 20.dp), Readings(entries.size, { size, n -> dot(size, entries[n]).let { Place(it.x, it.y) } }) { read(entries[it]) }) {
+        val dots = entries.map { dot(size, it) }
+        dots.zipWithNext { a, b -> drawLine(Field.trendRule, a, b, 2.dp.toPx(), StrokeCap.Round) }
+        dots.forEach { drawCircle(Field.trendInk, 3.5.dp.toPx(), it) }
+    }
 }
 
 @Composable
@@ -163,7 +171,7 @@ internal fun WeightScreen(entries: List<Measurement>, unit: WeightUnit, today: L
                     val byDay = entries.associate { it.day(zone) to it.value / unit.kg }
                     val values = List(span) { byDay[today.minusDays(span - 1L - it)] }
                     if (values.filterNotNull().size >= 2) {
-                        TrendLine(values, "Weight, ${values.filterNotNull().size} entries, from ${"%.1f".format(Locale.ROOT, values.filterNotNull().min())} to ${"%.1f".format(Locale.ROOT, values.filterNotNull().max())} ${unit.word}")
+                        TrendLine(values, "Weight, ${values.filterNotNull().size} entries, from ${"%.1f".format(Locale.ROOT, values.filterNotNull().min())} to ${"%.1f".format(Locale.ROOT, values.filterNotNull().max())} ${unit.word}") { Reading("${"%.1f".format(Locale.ROOT, values[it])} ${unit.word}", dayText(today.minusDays(span - 1L - it), year = true)) }
                         Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
                             Text(today.minusDays(span - 1L).show("d MMM yyyy"), style = Type.small)
                             Text("Today", style = Type.small)

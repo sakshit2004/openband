@@ -720,6 +720,7 @@ internal fun OpenBandApp(
     val onWidget: () -> Unit = { sheet = null; if (widget?.canOffer == true) widget.offer() else page = Page.TILES }
     var seenNews by rememberSaveable { mutableIntStateOf(opening.news?.let { if (it) 0 else NEWS } ?: memory.seen) }
     val news = listOfNotNull(
+        NewsItem(7, "Touch any graph", "Tap it or slide along it to see the value and time at that point.") { daysBack = 0; page = Page.TIMELINE },
         trainingEntry?.let { NewsItem(6, "Training plans and routines", "Start running, get stronger, or make your own plan.", it.onOpen) },
         foodEntry?.let { NewsItem(6, "Food", "What you ate, with calories and protein if you want.", it.onOpen) },
         medicineEntry?.let { NewsItem(6, "Medicine", "Your list, reminders, and what you took.", it.onOpen) },

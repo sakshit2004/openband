@@ -11,11 +11,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.openband.app.model.DailyMetrics
@@ -108,7 +110,7 @@ internal fun LoadScreen(load: TrainingLoad?, rows: List<DailyMetrics>, today: Lo
             if (strain.all { it == null }) {
                 Text("No strain measured yet.", Modifier.padding(top = 8.dp), color = palette.muted)
             } else {
-                Bars(strain.map { v -> v?.let { (it * 10).roundToInt() } }, 120.dp, "Strain for each of the last 28 days", Modifier.padding(top = 16.dp), Field.effort, palette.rule) { decimal(it / 10.0) }
+                Bars(strain.map { v -> v?.let { (it * 10).roundToInt() } }, 120.dp, "Strain for each of the last 28 days", Modifier.padding(top = 16.dp), Field.effort, palette.rule, at = { dayText(today.minusDays(27L - it)) }) { "Strain ${decimal(it / 10.0)}" }
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
                     Text(today.minusDays(27).show("d MMM"), style = Type.small, color = palette.muted)
                     Text("Today", style = Type.small, color = palette.muted)
@@ -176,7 +178,7 @@ internal fun EnergyScreen(points: List<EnergyPoint>?, needs: String, canScoreStr
                 )
                 if (top == null && !canScoreStrain) Pill("Add it", Field.trendInk, Color.White, onProfile, Modifier.padding(top = 12.dp))
                 if (top != null) {
-                    EnergyChart(points, 170.dp, Modifier.padding(top = 20.dp))
+                    EnergyChart(points, 170.dp, zone, Modifier.padding(top = 20.dp))
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceBetween) {
                         Text(clock(points.first().startMs, zone), style = Type.small)
                         Text(clock(points.last().endMs, zone), style = Type.small)
@@ -193,13 +195,21 @@ internal fun EnergyScreen(points: List<EnergyPoint>?, needs: String, canScoreStr
 }
 
 @Composable
-private fun EnergyChart(points: List<EnergyPoint>, height: Dp, modifier: Modifier) {
+private fun EnergyChart(points: List<EnergyPoint>, height: Dp, zone: ZoneId, modifier: Modifier) {
     val known = points.mapNotNull { it.level }
-    Canvas(modifier.fillMaxWidth().height(height).semantics { contentDescription = "Energy from ${energyWord(known.first()).lowercase()} to ${energyWord(known.last()).lowercase()}, at its lowest ${energyWord(known.min()).lowercase()}" }) {
-        val from = points.first().startMs
-        val span = (points.last().endMs - from).coerceAtLeast(1).toFloat()
+    val from = points.first().startMs
+    val span = (points.last().endMs - from).coerceAtLeast(1).toFloat()
+    fun Density.place(size: Size, p: EnergyPoint): Place {
         val stroke = 2.5.dp.toPx()
-        fun at(p: EnergyPoint) = Offset(((p.startMs + p.endMs) / 2 - from) / span * size.width, stroke + (1 - p.level!! / 100).toFloat() * (size.height - 2 * stroke))
+        return Place(((p.startMs + p.endMs) / 2 - from) / span * size.width, p.level?.let { stroke + (1 - it / 100).toFloat() * (size.height - 2 * stroke) })
+    }
+    val readings = Readings(points.size, { size, i -> place(size, points[i]) }) { i ->
+        val p = points[i]
+        Reading(p.level?.let { "${energyWord(it)} energy" } ?: "Not known", timeText(p.startMs, p.endMs, zone))
+    }
+    Chart(height, "Energy from ${energyWord(known.first()).lowercase()} to ${energyWord(known.last()).lowercase()}, at its lowest ${energyWord(known.min()).lowercase()}", modifier, readings) {
+        val stroke = 2.5.dp.toPx()
+        fun at(p: EnergyPoint) = place(size, p).let { Offset(it.x, it.y!!) }
         for (third in 0..3) (stroke + third / 3f * (size.height - 2 * stroke)).let { drawLine(Field.trendRule, Offset(0f, it), Offset(size.width, it), 1.dp.toPx()) }
         points.forEachIndexed { i, p ->
             if (p.level == null) return@forEachIndexed

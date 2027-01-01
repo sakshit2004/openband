@@ -31,8 +31,11 @@ internal fun LiveScreen(live: LiveData?, band: BandState, zone: ZoneId, onBack: 
                 Text(statusText(band, zone), Modifier.padding(top = 16.dp), style = Type.strong)
                 Text(live?.bpm?.toString() ?: NONE, style = Type.live)
                 Text(if (live?.bpm != null) "beats per minute" else "No reading in the last 10 seconds", style = Type.lead)
-                val runs = live?.let { heartRuns(it.recent, it.nowMs - LIVE_CHART_MS, it.nowMs + 1, 20) }.orEmpty()
-                HeartChart(runs, Field.heartDeep, Field.ink, "Heart rate over the last minute", 150.dp, Modifier.padding(top = 20.dp))
+                val line = live?.let { HeartLine(it.nowMs - LIVE_CHART_MS, it.nowMs + 1, 20, it.recent) }
+                HeartChart(line, Field.heartDeep, Field.ink, "Heart rate over the last minute", 150.dp, Modifier.padding(top = 20.dp)) { data, i ->
+                    val ago = (data.endMs - data.time(i + 1)) / 1000
+                    Reading(heartReading(data, i, zone).value, if (ago < 1) "Just now" else "About $ago seconds ago")
+                }
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceBetween) {
                     Text("1 minute ago", style = Type.small)
                     Text("now", style = Type.small)

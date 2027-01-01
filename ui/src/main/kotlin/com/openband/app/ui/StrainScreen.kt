@@ -168,9 +168,9 @@ private fun WorkoutBlock(item: WorkoutItem, day: DayData, zone: ZoneId, limits: 
             }
             workout.hrDropFirstMinute?.let { Text("Around the end, your heart rate fell by $it beats in one minute.", Modifier.padding(top = 12.dp)) }
         }
-        val runs = remember(item, day) { heartRuns(day.samples, item.startMs, item.endMs, slots(item.startMs, item.endMs, 60)) }
-        if (runs.isNotEmpty()) {
-            HeartChart(runs, Field.effort, palette.ink, "Heart rate during the workout", 140.dp, Modifier.padding(top = 16.dp))
+        val line = remember(item, day) { HeartLine(item.startMs, item.endMs, slots(item.startMs, item.endMs, 200), day.samples) }
+        if (line.runs.isNotEmpty()) {
+            HeartChart(line, Field.effort, palette.ink, "Heart rate during the workout", 140.dp, Modifier.padding(top = 16.dp)) { data, i -> heartReading(data, i, zone) }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceBetween) {
                 Text(clock(item.startMs, zone), style = Type.small, color = palette.muted)
                 Text(clock(item.endMs, zone), style = Type.small, color = palette.muted)

@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.openband.app.model.StressGap
@@ -85,7 +86,7 @@ internal fun StressScreen(day: DayData?, points: List<StressPoint>?, usual: Doub
                     Modifier.padding(top = 8.dp), style = Type.lead,
                 )
                 if (measured) {
-                    StressChart(points, 170.dp, Modifier.padding(top = 20.dp))
+                    StressChart(points, 170.dp, Modifier.padding(top = 20.dp), zone)
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceBetween) {
                         Text(clock(points.first().startMs, zone), style = Type.small)
                         Text(clock(points.last().endMs, zone), style = Type.small)
@@ -93,7 +94,7 @@ internal fun StressScreen(day: DayData?, points: List<StressPoint>?, usual: Doub
                 }
             }
             if (!measured(points) && day.samples.isNotEmpty()) {
-                HeartChart(remember(day) { dayChart(day) }, Field.trendRule, Field.trendInk, "Heart rate through the day, with breaks where nothing was recorded", 140.dp, markGaps = true)
+                HeartChart(remember(day) { dayChart(day) }, Field.trendRule, Field.trendInk, "Heart rate through the day, with breaks where nothing was recorded", 140.dp, markGaps = true) { line, i -> heartReading(line, i, zone) }
             }
         }
         Column(Modifier.padding(horizontal = Gutter)) {
@@ -134,19 +135,28 @@ private fun Line(name: String, value: String, colour: Color?) {
 
 /** A line where a level was read. Sleep and movement are bars along the bottom, and the rest stays empty. */
 @Composable
-internal fun StressChart(points: List<StressPoint>, height: Dp, modifier: Modifier = Modifier) {
+internal fun StressChart(points: List<StressPoint>, height: Dp, modifier: Modifier = Modifier, /** null for the small one in a button, which cannot be read by touch. */ zone: ZoneId? = null) {
     val times = stressTimes(points)
     val words = "Stress through the day: low ${duration(times[0])}, medium ${duration(times[1])}, high ${duration(times[2])}"
     val ink = if (height > 100.dp) Field.trendInk else LocalPalette.current.ink
     val rule = if (height > 100.dp) Field.trendRule else LocalPalette.current.rule
-    Canvas(modifier.fillMaxWidth().height(height).semantics { contentDescription = words }) {
-        val from = points.first().startMs
-        val span = (points.last().endMs - from).coerceAtLeast(1).toFloat()
+    val from = points.first().startMs
+    val span = (points.last().endMs - from).coerceAtLeast(1).toFloat()
+    fun Density.up(size: Size, level: Double): Float {
+        val stroke = 2.5.dp.toPx()
+        return stroke + (1 - level / 3).toFloat() * (size.height - 14.dp.toPx() - 2 * stroke)
+    }
+    val readings = zone?.let {
+        Readings(points.size, { size, i -> Place(((points[i].startMs + points[i].endMs) / 2 - from) / span * size.width, points[i].level?.let { up(size, it) }) }) { i ->
+            val p = points[i]
+            Reading(p.level?.let { "Stress ${decimal(it)} of 3" } ?: p.gap!!.label, timeText(p.startMs, p.endMs, zone))
+        }
+    }
+    Chart(height, words, modifier, readings) {
         val bar = 8.dp.toPx()
-        val floor = size.height - bar - 6.dp.toPx()
         val stroke = 2.5.dp.toPx()
         fun x(ms: Long) = (ms - from) / span * size.width
-        fun y(level: Double) = stroke + (1 - level / 3).toFloat() * (floor - 2 * stroke)
+        fun y(level: Double) = up(size, level)
         for (level in 0..3) drawLine(rule, Offset(0f, y(level.toDouble())), Offset(size.width, y(level.toDouble())), 1.dp.toPx())
         points.forEachIndexed { i, p ->
             val level = p.level
