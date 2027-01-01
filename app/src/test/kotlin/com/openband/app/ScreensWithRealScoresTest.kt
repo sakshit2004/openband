@@ -381,6 +381,7 @@ class ScreensWithRealScoresTest {
         seen = walk("still")
         has("load", "Your days had no strain worth counting")
         has("strain", "there is no range to aim for yet")
+        assertTrue("${seen["glance"]}", seen.getValue("glance").none { "Aim for" in it })
 
         makeIt(20)
         startOver { seed(10, stopsAt = 14) }
