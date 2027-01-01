@@ -207,7 +207,7 @@ class AssistantTest {
     @Test fun `asking what was logged`() = runTest {
         val store = FakeStore(); val a = assistant(store)
         a.send("lunch at 1 pm"); a.send("yes")
-        assertContains(a.send("what did I eat today?").text, "13:00 meal (lunch at 1 pm)")
+        assertContains(a.send("what did I eat today?").text, "13:00 meal (lunch)")
     }
 
     @Test fun `common ways to give times`() = runTest {

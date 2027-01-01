@@ -32,11 +32,12 @@ internal class FakeStore(val days: List<DailyMetrics> = emptyList(), val exercis
     override fun sleepCorrections(from: LocalDate, to: LocalDate) = flowOf(corrections.values.filter { it.date in from..to })
     override suspend fun saveLoggedWorkout(workout: LoggedWorkout): Long {
         require(!failWorkouts)
+        if (workout.id != 0L) { logged.replaceAll { if (it.id == workout.id) workout else it }; return workout.id }
         return (++ids).also { logged += workout.copy(id = it) }
     }
     override suspend fun deleteLoggedWorkout(id: Long) { logged.removeAll { it.id == id } }
     override fun loggedWorkouts(startMs: Long, endMs: Long) = flowOf(logged.toList())
-    override fun runningWorkout() = flowOf(null)
+    override fun runningWorkout() = flowOf(logged.find { it.endMs == null })
     override suspend fun addSamples(samples: List<HeartSample>) = TODO()
     override suspend fun samples(startMs: Long, endMs: Long) = beats.filter { it.timeMs in startMs until endMs }
     override fun latestSample(): Flow<HeartSample?> = TODO()
@@ -98,18 +99,54 @@ internal class FakePlans(vararg names: String) : PlanStore {
     val goals = MutableStateFlow(emptyList<Goal>())
     val rests = MutableStateFlow(emptyList<RestPeriod>())
     override fun habits() = habits
-    override suspend fun saveHabit(habit: Habit) = TODO()
-    override suspend fun deleteHabit(id: Long) = TODO()
+    private var ids = 100L
+    private fun <T> MutableStateFlow<List<T>>.keep(new: T, id: Long, idOf: (T) -> Long): Long { value = if (value.any { idOf(it) == id }) value.map { if (idOf(it) == id) new else it } else value + new; return id }
+    override suspend fun saveHabit(habit: Habit) = (if (habit.id == 0L) ++ids else habit.id).let { habits.keep(habit.copy(id = it), it, Habit::id) }
+    override suspend fun deleteHabit(id: Long) { habits.value = habits.value.filter { it.id != id }; goals.value = goals.value.filter { it.habitId != id } }
     override fun habitAnswers(from: LocalDate, to: LocalDate) = answers.map { l -> l.filter { it.date in from..to } }
     override suspend fun answerHabit(habitId: Long, date: LocalDate, done: Boolean?) {
         answers.value = answers.value.filterNot { it.habitId == habitId && it.date == date } + listOfNotNull(done?.let { HabitAnswer(habitId, date, it) })
     }
     override fun goals() = goals
-    override suspend fun saveGoal(goal: Goal) = TODO()
-    override suspend fun deleteGoal(id: Long) = TODO()
+    override suspend fun saveGoal(goal: Goal) = (if (goal.id == 0L) ++ids else goal.id).let { goals.keep(goal.copy(id = it), it, Goal::id) }
+    override suspend fun deleteGoal(id: Long) { goals.value = goals.value.filter { it.id != id } }
     override fun rests() = rests
-    override suspend fun saveRest(rest: RestPeriod) = TODO()
-    override suspend fun deleteRest(id: Long) = TODO()
+    override suspend fun saveRest(rest: RestPeriod) = (if (rest.id == 0L) ++ids else rest.id).let { rests.keep(rest.copy(id = it), it, RestPeriod::id) }
+    override suspend fun deleteRest(id: Long) { rests.value = rests.value.filter { it.id != id } }
+    private val trip = MutableStateFlow<Trip?>(null)
+    override fun trip() = trip
+    override suspend fun saveTrip(trip: Trip?) { this.trip.value = trip }
+}
+
+internal class FakeTraining : TrainingStore {
+    val routines = MutableStateFlow(emptyList<Routine>()); val plan = MutableStateFlow<TrainingPlan?>(null); val choices = MutableStateFlow(emptyMap<LocalDate, PlanChoice>())
+    private var ids = 0L
+    override fun routines() = routines
+    override suspend fun saveRoutine(routine: Routine): Long { val id = if (routine.id == 0L) ++ids else routine.id; routines.value = routines.value.filter { it.id != id } + routine.copy(id = id); return id }
+    override suspend fun deleteRoutine(id: Long) { routines.value = routines.value.filter { it.id != id } }
+    override fun routineOf(workoutId: Long) = flowOf(null)
+    override suspend fun startRoutine(workoutId: Long, routineId: Long) = TODO()
+    override fun trainingPlan() = plan
+    override suspend fun saveTrainingPlan(plan: TrainingPlan?) { this.plan.value = plan; choices.value = emptyMap() }
+    override fun planChoices() = choices
+    override suspend fun choose(date: LocalDate, choice: PlanChoice?) { choices.value = if (choice == null) choices.value - date else choices.value + (date to choice) }
+}
+
+internal class FakeHaptics(var allows: Boolean = true) : BandHaptics {
+    override val access = MutableStateFlow(HapticsAccess.READY)
+    override suspend fun buzz() = error("never from a chat")
+    override val alarm = MutableStateFlow<WakeAlarm?>(null)
+    override fun saveAlarm(alarm: WakeAlarm?): Boolean { if (allows) this.alarm.value = alarm; return allows }
+    override val alarmState = MutableStateFlow<AlarmState>(AlarmState.Off)
+    override fun goOffNow() = error("never from a chat")
+    override fun stopAlarm() = error("never from a chat")
+}
+
+internal class FakeReminders : Reminders {
+    override val settings = MutableStateFlow(ReminderSettings())
+    override fun save(settings: ReminderSettings) { this.settings.value = settings }
+    override val allowed = MutableStateFlow(true)
+    override fun askPermission() = error("never from a chat")
 }
 
 internal class FakeChat : ChatStore {

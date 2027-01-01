@@ -31,11 +31,19 @@ class FillingTest {
         assertContains(model.sent.last(), "1: ".let { "filling this in for them" }); assertContains(model.sent.last(), "320 kcal")
         reads(item("meal", "breakfast was at 10", """"start":"10","start_half":"am","changes":1"""))
         a.send("no wait, breakfast was at 10")
-        val m = store.journal.single(); assertEquals(at("2030-03-10T10:00"), m.timeMs); assertEquals("eggs and toast at 9", m.note)
+        val m = store.journal.single(); assertEquals(at("2030-03-10T10:00"), m.timeMs); assertEquals("eggs and toast", m.note, "the entry has the time")
         assertEquals(320.0, foods.numbers[m.id]!!.kcal)
         assertEquals(DraftState.CLOSED, a.all()[1].drafts, "the first card has gone")
         val again = person()
         again.send("undo"); assertEquals(at("2030-03-10T09:00"), store.journal.single().timeMs); assertEquals(320.0, foods.numbers[store.journal.single().id]!!.kcal)
+    }
+
+    @Test fun `a second correction takes the place of the first`() = runTest {
+        val a = person(); reads(item("meal", "eggs and toast at 9", eggs)); a.send("eggs and toast at 9")
+        reads(item("meal", "breakfast was at 10", """"start":"10","start_half":"am","changes":1""")); a.send("no wait, breakfast was at 10")
+        reads(item("meal", "it was three eggs", """"food":{"what":"three eggs and toast","kcal":400,"protein_g":26,"carbs_g":25,"fat_g":22},"changes":1"""))
+        a.send("it was three eggs"); assertEquals("Three eggs and toast", store.journal.single().note); assertEquals(at("2030-03-10T10:00"), store.journal.single().timeMs); a.send("undo")
+        assertEquals("eggs and toast" to at("2030-03-10T10:00"), store.journal.single().let { it.note to it.timeMs })
     }
 
     @Test fun `own numbers count alone, and parts that don't add up are dropped`() = runTest {
