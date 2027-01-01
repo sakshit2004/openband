@@ -20,6 +20,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.ExperimentalTextApi
@@ -32,12 +33,12 @@ import androidx.compose.ui.unit.sp
 import com.openband.app.band.SetupResult
 
 // The colours and letters of :ui's setup screen, which these and the update screen follow.
-private val Field = Color(0xFFFF7A5C)
-internal val Ink = Color(0xFF2B0E12)
-private val Headline = FontFamily(font(com.openband.app.ui.R.font.gabarito, FontWeight.Bold))
+private val Field = Color(0xFFFF5A36)
+internal val Ink = Color(0xFF0A0A0A)
+private val Headline = FontFamily(font(com.openband.app.ui.R.font.archivo_wide, FontWeight.ExtraBold))
 internal val Body = FontFamily(
-    font(com.openband.app.ui.R.font.figtree, FontWeight.Normal),
-    font(com.openband.app.ui.R.font.figtree, FontWeight.Bold),
+    font(com.openband.app.ui.R.font.archivo, FontWeight.Normal),
+    font(com.openband.app.ui.R.font.archivo, FontWeight.Bold),
 )
 
 /** Both files hold every weight, so each one has to be asked for. */
@@ -112,7 +113,7 @@ internal fun Page(onBack: () -> Unit, footer: @Composable ColumnScope.() -> Unit
 
 @Composable
 internal fun Title(text: String) =
-    Text(text, Modifier.padding(top = 32.dp).semantics { heading() }, fontFamily = Headline, fontWeight = FontWeight.Bold, fontSize = 40.sp, lineHeight = 43.sp)
+    Text(text, Modifier.padding(top = 32.dp).semantics { heading() }, fontFamily = Headline, fontWeight = FontWeight.ExtraBold, fontSize = 40.sp, lineHeight = 43.sp)
 
 @Composable
 internal fun Lead(text: String) =
@@ -124,10 +125,10 @@ internal fun Strong(text: String) =
 
 @Composable
 internal fun Wide(text: String, onClick: () -> Unit, enabled: Boolean = true) = Button(
-    onClick, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled,
+    onClick, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled, RectangleShape,
     colors = ButtonDefaults.buttonColors(Ink, Color.White, Ink.copy(alpha = 0.6f), Color.White),
 ) { Text(text, fontFamily = Body, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
 
 @Composable
 internal fun Quiet(text: String, onClick: () -> Unit) =
-    TextButton(onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(text, color = Ink, fontFamily = Body, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+    TextButton(onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RectangleShape) { Text(text, color = Ink, fontFamily = Body, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
