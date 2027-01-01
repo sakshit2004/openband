@@ -31,7 +31,8 @@ internal class Moments(private val store: SampleStore, private val engine: Metri
         is Draft.Journal -> history.wakingDay(d.entry.timeMs)
         is Draft.Exercise -> clock.date(d.workout.startMs)
         is Draft.Sleep -> d.correction.date
-        is Draft.Measured, is Draft.HabitDone -> error("Not offered yet")
+        is Draft.Measured -> history.wakingDay(d.measurement.timeMs)
+        is Draft.HabitDone -> d.answer.date
     }
 
     private suspend fun day(date: LocalDate, told: List<Told>): List<Fact> {
@@ -41,7 +42,7 @@ internal class Moments(private val store: SampleStore, private val engine: Metri
         val days = store.daily(date.minusDays(60), date.plusDays(1)).first()
         val day = days.find { it.date == date }
         val workouts = store.workouts(from, to).first()
-        val stress = engine?.stressTimeline(StressInput(samples, days.filter { it.date < date }, day, workouts, days.find { it.date > date })).orEmpty().filter { it.level != null }
+        val stress = engine?.stressTimeline(StressInput(samples, days.filter { it.date < date && !history.leftOut(it.date) }, day, workouts, days.find { it.date > date })).orEmpty().filter { it.level != null }
         val name = if (date == clock.today) "today" else if (date == clock.today.minusDays(1)) "yesterday" else "on ${date.format(DATE)}"
 
         // One value a minute, so that a stretch with more readings doesn't count for more.

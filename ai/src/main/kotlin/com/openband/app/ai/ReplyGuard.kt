@@ -145,6 +145,7 @@ internal object ReplyGuard {
         "%" to setOf("%", "percent"), "bpm" to setOf("bpm"), "ms" to setOf("ms", "milliseconds"), "mg" to setOf("mg"),
         "h" to setOf("h", "hr", "hrs", "hour", "hours"), "min" to setOf("min", "mins", "minute", "minutes"),
         "points" to setOf("point", "points"), "days" to setOf("day", "days", "night", "nights"), "drinks" to setOf("drink", "drinks"),
+        "l" to setOf("litre", "litres", "liter", "liters"), "ml" to setOf("ml"), "kg" to setOf("kg", "kilos", "kilograms"),
     )
     private val UNIT = UNITS.values.flatten().sortedByDescending { it.length }.joinToString("|")
     private val NUMBERS = listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty")

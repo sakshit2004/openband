@@ -1,5 +1,6 @@
 package com.openband.app.ai
 
+import com.openband.app.model.Habit
 import java.time.DayOfWeek
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -30,6 +31,9 @@ internal data class Piece(
     val unclear: Boolean = false,
     /** Only a time, with nothing it could belong to. */
     val loose: Boolean = false,
+    /** The id of the habit it is about, and whether they did it. */
+    val habit: Long? = null,
+    val done: Boolean = true,
 )
 
 internal data class Reading(val pieces: List<Piece>, val plan: QueryPlan?, /** Replaces what was said before. */ val corrects: Boolean = false,
@@ -39,8 +43,8 @@ internal data class Reading(val pieces: List<Piece>, val plan: QueryPlan?, /** R
 
 /** Understands common wordings on the phone. */
 internal object RuleReader {
-    fun read(text: String, today: DayOfWeek? = null): Reading =
-        if (Phrases.isQuestion(text)) Reading(emptyList(), LocalPlanner.plan(text)) else Reading(pieces(text, today), null)
+    fun read(text: String, today: DayOfWeek? = null, habits: List<Series> = emptyList()): Reading =
+        if (Phrases.isQuestion(text)) Reading(emptyList(), LocalPlanner.plan(text, habits)) else Reading(pieces(text, today), null)
 
     fun pieces(text: String, today: DayOfWeek? = null): List<Piece> {
         val clauses = Phrases.split(text, today)
@@ -113,20 +117,21 @@ internal object RuleReader {
  * are then read from those words here. What it can't point at is asked instead of believed.
  */
 internal class ModelReader(private val model: LanguageModel) {
-    suspend fun read(text: String, earlier: List<String>, open: List<String>, now: LocalDateTime, questions: List<Ask> = emptyList(), known: List<String> = emptyList()): Reading? {
+    suspend fun read(text: String, earlier: List<String>, open: List<String>, now: LocalDateTime, questions: List<Ask> = emptyList(), known: List<String> = emptyList(), habits: List<Habit> = emptyList()): Reading? {
         val reply = model.generate(SYSTEM, buildString {
             append("Now: ${now.format(NOW)}\n")
             if (known.isNotEmpty()) append("What you know about them:\n${known.withIndex().joinToString("\n") { (i, k) -> "${i + 1}: $k" }}\n")
+            if (habits.isNotEmpty()) append("Habits they keep an eye on:\n${habits.joinToString("\n") { "${it.id}: ${it.name}" }}\n")
             if (earlier.isNotEmpty()) append("Earlier in this chat, only for context:\n${earlier.joinToString("\n") { "- $it" }}\n")
             if (open.isNotEmpty()) append("Understood but not saved yet:\n${open.joinToString("\n") { "- $it" }}\n")
             if (questions.isNotEmpty()) append("Your open questions, the first one was just asked:\n${questions.withIndex().joinToString("\n") { (i, q) -> "${i + 1}: ${q.text}" + if (q.choices.isEmpty()) "" else " Choices: ${q.choices.joinToString(" | ")}" }}\n")
             append("New message:\n$text")
-        }, SCHEMA)
-        return parse(reply, text)
+        }, schema(habits))
+        return parse(reply, text, habits)
     }
 
     /** null when nothing usable came back. */
-    fun parse(reply: String, text: String): Reading? {
+    fun parse(reply: String, text: String, habits: List<Habit> = emptyList()): Reading? {
         val start = reply.indexOf('{'); val end = reply.lastIndexOf('}')
         if (start < 0 || end <= start) return null
         val root = runCatching { Json.parseToJsonElement(reply.substring(start, end + 1)) }.getOrNull() as? JsonObject ?: return null
@@ -155,9 +160,10 @@ internal class ModelReader(private val model: LanguageModel) {
                 topic == Topic.MEAL && Phrases.topics(quote) == listOf(Topic.NOTE) -> Topic.NOTE
                 else -> topic
             }
-            Piece(kind, quote, if (topic == Topic.WOKE) null else first, if (topic == Topic.WOKE) last ?: first else last, day, back.coerceAtLeast(1), words("amount"), unclear && (first != null || topic == Topic.SLEEP))
+            Piece(kind, quote, if (topic == Topic.WOKE) null else first, if (topic == Topic.WOKE) last ?: first else last, day, back.coerceAtLeast(1), words("amount"), unclear && (first != null || topic == Topic.SLEEP),
+                habit = (o["habit"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull(), done = (o["habit_done"] as? JsonPrimitive)?.booleanOrNull != false)
         }
-        val plan = QueryPlan.parse(root["calculations"] as? JsonArray).takeIf { it.items.isNotEmpty() }
+        val plan = QueryPlan.parse(root["calculations"] as? JsonArray, habits.map { "${Series.HABIT_PREFIX}${it.id}" }).takeIf { it.items.isNotEmpty() }
         val answers = (root["answers"] as? JsonArray).orEmpty().mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
             val n = (o["question"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
@@ -204,12 +210,14 @@ internal class ModelReader(private val model: LanguageModel) {
             - amount: exact words for how much or a rating, such as "two" or "4 out of 5", or null if not said.
             - time_unclear: true if the time might belong to something else in the message. Two things joined by "with" share a time. For sleep, true if it is unclear which night they mean.
             - day: today, last_night, earlier, or none if they gave no hint. days_ago: for earlier, how many days before today, so yesterday is 1, else 0. Work it out from weekday names and carry a day on until they move to another. For sleep it is the day they woke up.
-            - topic: sleep, woke (only waking up is mentioned), nap, workout, meal, caffeine, alcohol, focus, mood, energy (tired or awake), stress, soreness, illness, or note for anything else worth keeping.
+            - topic: sleep, woke (only waking up is mentioned), nap, workout, meal, caffeine, alcohol, focus, mood, energy (tired or awake), stress, soreness, illness, water (only water, with how much), weight (their body weight), habit, or note for anything else worth keeping.
               Use sleep only for when or how long they slept. How well they slept is a note. Something skipped or not done is a note, but no coffee is caffeine and no alcohol is alcohol.
+            - habit, habit_done: for topic habit, the number of the habit from the list and whether they did it. Only when the message plainly says so. If it is also a workout, drink or meal, give that as an item of its own as well. Without a list, or for other topics, null and false.
             corrects: true only if the message changes something listed as not saved yet. Then give the changed items in full.
             calculations: what is needed to answer a question about their data, at most eight, or empty. Cover every series the question names, and for "why" or "should I" also sleep, recovery, resting_hr, hrv and strain where they fit.
             - op: latest, compare (latest against what is usual), average, trend (this period against the one before), highest, lowest, relate (does series go along with "with"), patterns (what goes along with series), entries (what the journal says), score (today's value of one of the scores below; only these take score).
-              Scores: sleep_need (how much sleep tonight and when to go to bed), strain_target (how hard to train today), training_load (training against usual, recovery time), fitness (its trend, VO2 max), sleep_rhythm (weekdays against weekends), stress_today, energy_today (energy left), steps, whoop_history (only when they ask about Whoop or their time before this app). For whether to train, add strain_target. For what to do tonight or when to sleep, add sleep_need.
+              Scores: sleep_need (how much sleep tonight and when to go to bed), strain_target (how hard to train today), training_load (training against usual, recovery time), fitness (its trend, VO2 max), plans (how this week's goals and habits are going), sleep_rhythm (weekdays against weekends), stress_today, energy_today (energy left), steps, whoop_history (only when they ask about Whoop or their time before this app). For whether to train, add strain_target. For what to do tonight or when to sleep, add sleep_need.
+            - A habit is the series habit: with its number, such as habit:3. For whether it does something, use relate with sleep, resting_hr or hrv.
             - days is the length of the period. ago is how many days before today it ends. compare already includes the latest value.
             about: things that will still be true in some weeks and help you understand them later: their usual routine, work, training, goals, likes, what they mean by a word, or whatever they ask you to remember. Not how a day went or how they feel now, and nothing private about other people. Usually empty. Leave out what you already know. quote is their exact words, long enough to make sense alone. replaces is the number of something you know that this makes out of date, or null. What goes here is not also an item, unless it happened today.
             forget: numbers of what you know that they ask you to forget, else empty.
@@ -217,21 +225,22 @@ internal class ModelReader(private val model: LanguageModel) {
         """.trimIndent()
 
         private fun s(json: String) = Json.parseToJsonElement(json) as JsonObject
-        val SCHEMA: JsonObject by lazy {
+        fun schema(habits: List<Habit>): JsonObject {
+            val own = habits.joinToString("") { ",\"${Series.HABIT_PREFIX}${it.id}\"" }
             val topics = Topic.entries.joinToString(",") { "\"${it.name.lowercase()}\"" }
             val ops = Op.entries.joinToString(",") { "\"${it.name.lowercase()}\"" }
-            val all = QueryPlan.ALL_IDS.joinToString(",") { "\"$it\"" }
-            val ids = QueryPlan.IDS.joinToString(",") { "\"$it\"" }
+            val all = QueryPlan.ALL_IDS.joinToString(",") { "\"$it\"" } + own
+            val ids = QueryPlan.IDS.joinToString(",") { "\"$it\"" } + own
             val half = """{"type":"string","enum":["am","pm","unclear"]}"""
             val words = """{"type":["string","null"]}"""
-            s("""{"type":"object","additionalProperties":false,"required":["answers","corrects","items","calculations","about","forget"],"properties":{
+            return s("""{"type":"object","additionalProperties":false,"required":["answers","corrects","items","calculations","about","forget"],"properties":{
                 "answers":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["question","answer"],"properties":{"question":{"type":"integer"},"answer":{"type":"string"}}}},
                 "corrects":{"type":"boolean"},
                 "about":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["quote","replaces"],"properties":{"quote":{"type":"string"},"replaces":{"type":["integer","null"]}}}},
                 "forget":{"type":"array","items":{"type":"integer"}},
                 "items":{"type":"array","items":{"type":"object","additionalProperties":false,
-                  "required":["topic","quote","start","start_half","end","end_half","amount","time_unclear","day","days_ago"],"properties":{
-                  "topic":{"type":"string","enum":[$topics]},"quote":{"type":"string"},"start":$words,"end":$words,"start_half":$half,"end_half":$half,"amount":$words,"days_ago":{"type":"integer"},
+                  "required":["topic","quote","start","start_half","end","end_half","amount","time_unclear","day","days_ago","habit","habit_done"],"properties":{
+                  "topic":{"type":"string","enum":[$topics]},"quote":{"type":"string"},"start":$words,"end":$words,"start_half":$half,"end_half":$half,"amount":$words,"days_ago":{"type":"integer"},"habit":{"type":["integer","null"]},"habit_done":{"type":"boolean"},
                   "time_unclear":{"type":"boolean"},"day":{"type":"string","enum":["none","today","last_night","earlier"]}}}},
                 "calculations":{"type":"array","items":{"type":"object","additionalProperties":false,
                   "required":["op","series","with","days","ago"],"properties":{

@@ -43,8 +43,9 @@ internal class FakeStore(val days: List<DailyMetrics> = emptyList(), val exercis
     override suspend fun gaps(startMs: Long, endMs: Long) = TODO()
     override suspend fun saveDaily(metrics: DailyMetrics) = TODO()
     override suspend fun replaceWorkouts(startMs: Long, endMs: Long, workouts: List<Workout>) = TODO()
-    override fun profile() = flowOf(UserProfile())
-    override suspend fun saveProfile(profile: UserProfile) = TODO()
+    val person = MutableStateFlow(UserProfile())
+    override fun profile() = person
+    override suspend fun saveProfile(profile: UserProfile) { person.value = profile }
     override suspend fun deleteEverything() = TODO()
 }
 
@@ -61,6 +62,33 @@ internal class FakePersonal : PersonalStore {
     override suspend fun savePersonal(item: PersonalItem): Long = if (item.id == 0L) (++ids).also { rows.value += item.copy(id = it) } else item.id.also { rows.value = rows.value.map { r -> if (r.id == item.id) item else r } }
     override suspend fun deletePersonal(id: Long) { rows.value = rows.value.filter { it.id != id } }
     override fun personal(kind: String, startMs: Long, endMs: Long) = rows.map { l -> l.filter { it.kind == kind && it.timeMs in startMs until endMs } }
+}
+
+internal class FakeMeasurements : MeasurementStore {
+    val all = MutableStateFlow(emptyList<Measurement>())
+    override suspend fun addMeasurements(measurements: List<Measurement>) { all.value = (all.value.filter { a -> measurements.none { it.timeMs == a.timeMs && it.kind == a.kind && it.source == a.source } } + measurements).sortedBy { it.timeMs } }
+    override suspend fun deleteMeasurement(measurement: Measurement) { all.value = all.value - measurement }
+    override fun measurements(kind: String, startMs: Long, endMs: Long) = all.map { l -> l.filter { it.kind == kind && it.timeMs in startMs until endMs } }
+}
+
+internal class FakePlans(vararg names: String) : PlanStore {
+    val habits = MutableStateFlow(names.mapIndexed { i, n -> Habit(n, 0, id = i + 1L) })
+    val answers = MutableStateFlow(emptyList<HabitAnswer>())
+    val goals = MutableStateFlow(emptyList<Goal>())
+    val rests = MutableStateFlow(emptyList<RestPeriod>())
+    override fun habits() = habits
+    override suspend fun saveHabit(habit: Habit) = TODO()
+    override suspend fun deleteHabit(id: Long) = TODO()
+    override fun habitAnswers(from: LocalDate, to: LocalDate) = answers.map { l -> l.filter { it.date in from..to } }
+    override suspend fun answerHabit(habitId: Long, date: LocalDate, done: Boolean?) {
+        answers.value = answers.value.filterNot { it.habitId == habitId && it.date == date } + listOfNotNull(done?.let { HabitAnswer(habitId, date, it) })
+    }
+    override fun goals() = goals
+    override suspend fun saveGoal(goal: Goal) = TODO()
+    override suspend fun deleteGoal(id: Long) = TODO()
+    override fun rests() = rests
+    override suspend fun saveRest(rest: RestPeriod) = TODO()
+    override suspend fun deleteRest(id: Long) = TODO()
 }
 
 internal class FakeChat : ChatStore {

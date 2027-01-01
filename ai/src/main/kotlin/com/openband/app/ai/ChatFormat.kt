@@ -6,9 +6,12 @@ import com.openband.app.model.ChatMessage
 import com.openband.app.model.ChatRow
 import com.openband.app.model.Draft
 import com.openband.app.model.DraftState
+import com.openband.app.model.Habit
+import com.openband.app.model.HabitAnswer
 import com.openband.app.model.JournalEntry
 import com.openband.app.model.JournalKind
 import com.openband.app.model.LoggedWorkout
+import com.openband.app.model.Measurement
 import com.openband.app.model.SleepCorrection
 import com.openband.app.model.SleepSession
 import com.openband.app.model.SleepStage
@@ -52,7 +55,7 @@ internal data class StoredReply(
     val drafting get() = DraftState.entries.find { it.name == state } ?: DraftState.CLOSED
 }
 
-/** A [Draft]. [type] is journal, sleep or workout. */
+/** A [Draft]. [type] is journal, sleep, workout, measured or habit. */
 @Serializable
 internal data class StoredDraft(
     val type: String,
@@ -63,13 +66,18 @@ internal data class StoredDraft(
     val note: String? = null,
     val date: String? = null,
     val recorded: StoredNight? = null,
+    val habitId: Long? = null,
 ) {
+    private fun habit() = Draft.HabitDone(Habit(note!!, startMs, id = habitId!!), HabitAnswer(habitId, LocalDate.parse(date), value == 1.0))
+
     /** null when it can't be read, for example a kind from a newer version. */
     fun draft(): Draft? = runCatching {
         when (type) {
             "journal" -> Draft.Journal(JournalEntry(startMs, JournalKind.valueOf(kind!!), value!!, note))
             "sleep" -> Draft.Sleep(correction()!!, recorded?.session())
             "workout" -> Draft.Exercise(LoggedWorkout(startMs, endMs, note))
+            "measured" -> Draft.Measured(Measurement(startMs, kind!!, value!!, PERSON), note.orEmpty())
+            "habit" -> habit()
             else -> null
         }
     }.getOrNull()
@@ -77,11 +85,14 @@ internal data class StoredDraft(
     fun correction() = date?.let { SleepCorrection(LocalDate.parse(it), startMs, endMs!!) }
 
     companion object {
+        /** The source of what the person enters. */
+        const val PERSON = "person"
         fun of(d: Draft) = when (d) {
             is Draft.Journal -> StoredDraft("journal", d.entry.timeMs, kind = d.entry.kind.name, value = d.entry.value, note = d.entry.note)
             is Draft.Sleep -> of(d.correction).copy(recorded = d.recorded?.let(StoredNight::of))
+            is Draft.Measured -> StoredDraft("measured", d.measurement.timeMs, kind = d.measurement.kind, value = d.measurement.value, note = d.words)
+            is Draft.HabitDone -> StoredDraft("habit", d.habit.addedMs, value = if (d.answer.done) 1.0 else 0.0, note = d.habit.name, date = d.answer.date.toString(), habitId = d.habit.id)
             is Draft.Exercise -> StoredDraft("workout", d.workout.startMs, d.workout.endMs, note = d.workout.type)
-            is Draft.Measured, is Draft.HabitDone -> error("Not offered yet")
         }
         fun of(c: SleepCorrection) = StoredDraft("sleep", c.startMs, c.endMs, date = c.date.toString())
     }
@@ -98,7 +109,8 @@ internal data class StoredStage(val startMs: Long, val endMs: Long, val stage: S
 
 /** What a save stored: the [saved] thing with its [id], and the correction it replaced. */
 @Serializable
-internal data class StoredUndo(val saved: StoredDraft, val id: Long = 0, val before: StoredDraft? = null)
+internal data class StoredUndo(val saved: StoredDraft, val id: Long = 0, val before: StoredDraft? = null,
+    /** The weight in the profile before, or the earlier answer to a habit as 1 or 0. */ val was: Double? = null)
 
 internal class ReadMessage(val id: Long, val timeMs: Long, val body: StoredMessage) {
     fun message() = ChatMessage(id, timeMs, body.said, body.reply?.let { r ->

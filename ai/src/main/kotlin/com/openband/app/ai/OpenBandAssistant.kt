@@ -11,8 +11,12 @@ import com.openband.app.model.ImportStore
 import com.openband.app.model.KeyCheck
 import com.openband.app.model.MeasurementStore
 import com.openband.app.model.MetricsEngine
+import com.openband.app.model.MeasurementKind
 import com.openband.app.model.PersonalStore
+import com.openband.app.model.PlanStore
 import com.openband.app.model.Remembered
+import com.openband.app.model.RestPeriod
+import com.openband.app.model.Habit
 import com.openband.app.model.SampleStore
 import com.openband.app.model.SleepCorrectionStore
 import com.openband.app.model.WorkoutLogStore
@@ -70,6 +74,8 @@ class OpenBandAssistant(
     private val imports: ImportStore? = null,
     /** Without it, nothing about the person is remembered beyond the chat and the journal. */
     personal: PersonalStore? = null,
+    /** Without it, there are no habits, goals or breaks. */
+    private val plans: PlanStore? = null,
 ) : Assistant {
     /** Held while the conversation or anything it stores changes. */
     private val lock = Mutex()
@@ -128,8 +134,9 @@ class OpenBandAssistant(
     private suspend fun recorded(clock: Clock): Recorded {
         val from = clock.today.minusDays(RECENT_DAYS)
         return Recorded(store.daily(from, clock.today).first().associateBy { it.date }, store.workouts(clock.ms(from, LocalTime.MIN), clock.nowMs).first(),
-            store.journal(clock.ms(clock.today.minusDays(HABIT_DAYS), LocalTime.MIN), clock.nowMs + 1).first())
+            store.journal(clock.ms(clock.today.minusDays(HABIT_DAYS), LocalTime.MIN), clock.nowMs + 1).first(), habits(), measurements != null)
     }
+    private suspend fun habits(): List<Habit> = plans?.habits()?.first().orEmpty().filter { !it.archived }
     private suspend fun replay(events: List<TalkEvent>) = Talk(::recorded).also { t -> events.forEach { t.apply(it) } }
 
     /** The whole list, exactly as it is kept. */
@@ -212,7 +219,7 @@ class OpenBandAssistant(
 
             known = if (enabled.value) memory?.known().orEmpty() else emptyList()
             val waiting = talk.entries.withIndex().mapNotNull { (i, e) -> e.next()?.let { i to it } }
-            val reading = tryModel { reader.read(message, earlier, talk.entries.map { it.describe() }, LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone), waiting.map { it.second }, known.map { it.text }) }
+            val reading = tryModel { reader.read(message, earlier, talk.entries.map { it.describe() }, LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone), waiting.map { it.second }, known.map { it.text }, habits()) }
                 ?.takeIf { it.pieces.isNotEmpty() || it.plan != null || it.about.isNotEmpty() || it.forget.isNotEmpty() || open != null || !Phrases.isQuestion(message) }
                 ?: byRules(message, answering, asked)
             learn(reading)
@@ -251,11 +258,24 @@ class OpenBandAssistant(
         }
 
         private suspend fun byRules(message: String, answering: Boolean, asked: Topic?): Reading {
-            val all = RuleReader.read(message, clock.today.dayOfWeek)
+            val habits = habits()
+            val ticked = habits.mapNotNull { h -> named(h, message) }
+            val all = when {
+                // "Did my stretching" only looks like a question.
+                ticked.isNotEmpty() && DID.containsMatchIn(message) && '?' !in message -> Reading(RuleReader.pieces(message, clock.today.dayOfWeek), null)
+                else -> RuleReader.read(message, clock.today.dayOfWeek, habits.map(Series::of))
+            }.let { r -> if (r.plan != null) r else r.copy(pieces = r.pieces.filterNot { p -> p.topic == Topic.NOTE && ticked.any { it.text == p.text } } + ticked) }
             if (!answering) return all
             if (enabled.value) talk.apply(event().copy(answer = message))
             // The rest of a longer reply, without the words that were the answer.
             return all.copy(pieces = all.pieces.filter { it.topic != Topic.NOTE && it.topic != asked })
+        }
+
+        /** The clause that has the habit's own words in it. */
+        private fun named(habit: Habit, message: String): Piece? {
+            val words = Regex("\\p{L}{3,}").findAll(habit.name.lowercase()).map { it.value }.toList().ifEmpty { return null }
+            val clause = Phrases.split(message, clock.today.dayOfWeek).firstOrNull { c -> words.all { it in c.text.lowercase() } } ?: return null
+            return Piece(Topic.HABIT, clause.text, day = clause.day, back = clause.back, habit = habit.id, done = !NOT_DONE.containsMatchIn(clause.text))
         }
 
         /** Goes on with entries that are not saved yet. After a long break they stay with their old message, where they can still be saved. */
@@ -350,7 +370,7 @@ class OpenBandAssistant(
             // A strain target alone would send someone to train hard after a bad night.
             val night = if (training) listOf(Series.SLEEP, Series.RECOVERY, Series.RESTING_HR, Series.HRV).map { Query(Op.COMPARE, it.id) } else emptyList()
             val links = if (aboutNow) LinkFinder(history, builder).today().take(3) else emptyList()
-            val scores = engine?.let { ScoreFacts(it, store, measurements, imports, clock) }
+            val scores = engine?.let { ScoreFacts(it, store, measurements, imports, clock, plans, rests()) }
             val facts = builder.build(QueryPlan(plan.items + night)) + plan.items.mapNotNull { q -> Score.of(q.series) }.distinct().flatMap { scores?.of(it).orEmpty() } + links.map { it.fact }
             return if (facts.isEmpty()) Found(fallback = "I don't have anything recorded that answers this yet.", missing = true) else Found(facts, links, plain(facts))
         }
@@ -365,7 +385,8 @@ class OpenBandAssistant(
         /** Has the model reply to the message. [fallback] is said when there is none, or when it didn't keep to the facts. */
         private suspend fun speak(found: Found?, situation: List<String>, fallback: String, mustAsk: Boolean = false): Spoken {
             val facts = found?.facts.orEmpty(); val links = found?.links.orEmpty()
-            val state = situation + (if (found?.missing == true) listOf("Nothing recorded answers their question yet.") else emptyList<String>()) + gone.map { "You left this out for now, because your question about it stayed open: $it. Mention that in passing." } + learned
+            val pause = rests().firstOrNull { clock.today in it }?.let { listOf("They are taking a break, for example because they are ill, injured or on holiday. Don't encourage training or bring up goals.") }.orEmpty()
+            val state = situation + pause + (if (found?.missing == true) listOf("Nothing recorded answers their question yet.") else emptyList<String>()) + gone.map { "You left this out for now, because your question about it stayed open: $it. Mention that in passing." } + learned
             var request = buildString {
                 append("Now: ${clock.today.dayOfWeek.name.lowercase()} ${clock.show(now)}\n\n")
                 if (known.isNotEmpty()) append("What you know about them, in their words. Use it when it matters and don't recite it:\n${known.joinToString("\n") { "- ${it.text}" }}\n\n")
@@ -386,11 +407,16 @@ class OpenBandAssistant(
             return Spoken(fallback, if (facts.isEmpty()) emptyList() else shown(facts, links), false)
         }
 
+        private var breaks: List<RestPeriod>? = null
+        private suspend fun rests() = breaks ?: plans?.rests()?.first().orEmpty().also { breaks = it }
+        private suspend fun own(from: java.time.LocalDate, fromMs: Long) = Own(plans?.habits()?.first().orEmpty(), plans?.habitAnswers(from, clock.today)?.first().orEmpty(), rests(),
+            listOf(MeasurementKind.WATER_ML, MeasurementKind.WEIGHT_KG).flatMap { measurements?.measurements(it, fromMs, now + 1)?.first().orEmpty() })
+
         /** [unsaved] entries count too, since the person has just said them. */
         private suspend fun history(unsaved: List<com.openband.app.model.JournalEntry> = emptyList()): History {
             val from = clock.today.minusDays(HISTORY_DAYS)
             val fromMs = from.atStartOfDay(zone).toInstant().toEpochMilli()
-            return History.of(store.daily(from, clock.today).first(), store.workouts(fromMs, now).first(), store.journal(fromMs, now + 1).first() + unsaved, clock.today, zone)
+            return History.of(store.daily(from, clock.today).first(), store.workouts(fromMs, now).first(), store.journal(fromMs, now + 1).first() + unsaved, clock.today, zone, own(from, fromMs))
         }
     }
 
@@ -442,6 +468,22 @@ class OpenBandAssistant(
         return try {
             for (d in r.drafts) when (val draft = d.draft() ?: continue) {
                 is Draft.Journal -> undo += StoredUndo(d, store.addJournalEntry(draft.entry))
+                is Draft.Measured -> {
+                    var at = draft.measurement
+                    // Two glasses "just now" are two entries, and one time can hold only one.
+                    val taken = measurements!!.measurements(at.kind, at.timeMs, at.timeMs + 1000).first().map { it.timeMs }.toSet()
+                    while (at.timeMs in taken) at = at.copy(timeMs = at.timeMs + 1)
+                    val profile = if (at.kind == MeasurementKind.WEIGHT_KG) store.profile().first() else null
+                    measurements.addMeasurements(listOf(at))
+                    undo += StoredUndo(StoredDraft.of(draft.copy(measurement = at)), was = profile?.weightKg)
+                    if (profile != null && measurements.measurements(at.kind, at.timeMs + 1, Long.MAX_VALUE).first().isEmpty()) store.saveProfile(profile.copy(weightKg = at.value))
+                }
+                is Draft.HabitDone -> {
+                    val a = draft.answer
+                    val was = plans!!.habitAnswers(a.date, a.date).first().find { it.habitId == a.habitId }
+                    plans.answerHabit(a.habitId, a.date, a.done)
+                    undo += StoredUndo(d, was = was?.let { if (it.done) 1.0 else 0.0 })
+                }
                 is Draft.Exercise -> undo += StoredUndo(d, workoutLog.saveLoggedWorkout(draft.workout))
                 is Draft.Sleep -> {
                     val date = draft.correction.date
@@ -449,7 +491,6 @@ class OpenBandAssistant(
                     corrections.saveSleepCorrection(draft.correction)
                     undo += StoredUndo(StoredDraft.of(draft.correction), before = before?.let(StoredDraft::of))
                 }
-                is Draft.Measured, is Draft.HabitDone -> error("Not offered yet")
             }
             m.change(r.copy(state = DraftState.SAVED.name, talk = emptyList(), undo = undo))
             true
@@ -474,6 +515,17 @@ class OpenBandAssistant(
     private suspend fun takeBack(u: StoredUndo) {
         when (val d = u.saved.draft()) {
             is Draft.Journal -> if (store.journal(d.entry.timeMs, d.entry.timeMs + 1).first().any { it == d.entry.copy(id = u.id) }) store.deleteJournalEntry(u.id)
+            is Draft.Measured -> {
+                val m = d.measurement
+                if (measurements?.measurements(m.kind, m.timeMs, m.timeMs + 1)?.first()?.any { it == m } != true) return
+                measurements.deleteMeasurement(m)
+                val profile = store.profile().first()
+                if (m.kind == MeasurementKind.WEIGHT_KG && profile.weightKg == m.value) store.saveProfile(profile.copy(weightKg = u.was))
+            }
+            is Draft.HabitDone -> {
+                val a = d.answer
+                if (plans?.habitAnswers(a.date, a.date)?.first()?.any { it == a } == true) plans.answerHabit(a.habitId, a.date, u.was?.let { it == 1.0 })
+            }
             is Draft.Exercise -> if (workoutLog.loggedWorkouts(d.workout.startMs, d.workout.startMs + 1).first().any { it == d.workout.copy(id = u.id) }) workoutLog.deleteLoggedWorkout(u.id)
             is Draft.Sleep -> {
                 val date = d.correction.date
@@ -481,7 +533,7 @@ class OpenBandAssistant(
                 val before = u.before?.correction()
                 if (before == null) corrections.deleteSleepCorrection(date) else corrections.saveSleepCorrection(before)
             }
-            is Draft.Measured, is Draft.HabitDone, null -> Unit
+            null -> Unit
         }
     }
 
@@ -521,6 +573,8 @@ class OpenBandAssistant(
         val NO_SAVE = only("(no|nah|actually)?\\W*(please )?don'?t save( it| that| them| any of (it|that))?")
         val SAVE = only("(yes|yeah|yep|yup|ok|okay|sure|correct|perfect|please|looks good|that's right|go ahead)(\\W+(yes|please|save|log|add|do)( (it|that|them|all|everything|all of it))?)?(\\W+please)?|(save|log|add)( (it|that|them|all|everything|all of it))?(\\W+please)?")
         val KNOWN = only("(so |and |ok |okay |hey )*(what (do|did) you (know|remember|have) (about|on) me|what have you (learned|learnt|remembered)( about me)?|show me what you (know|remember)( about me)?)( so far| now)?")
+        val DID = Regex("^\\W*did (?:my|some|the)\\b", RegexOption.IGNORE_CASE)
+        val NOT_DONE = Regex("\\b(no|not|didn'?t|did not|skipped|missed|forgot|without|haven'?t)\\b", RegexOption.IGNORE_CASE)
         val THANKS = only("(ok|okay|great|cool|nice|perfect|got it|awesome)?\\W*(thanks|thank you|thx|cheers)( a lot| so much)?|ok|okay|great|cool|nice|got it|awesome")
         val SAVE_NOW = only("((yes|yeah|yep|yup|sure|ok|okay|just|please|go ahead|and)\\W+)*(save|log|add)( (it|that|them|all|everything|all of it|what you have))?(\\W+please)?")
         /** How many messages back a spoken undo looks. */

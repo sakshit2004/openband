@@ -4,7 +4,8 @@ The assistant and the insights. Setup in `:app`:
 
 ```kotlin
 val assistant: Assistant by lazy { OpenBandAssistant(store, corrections, workoutLog, chatStore, OpenRouter(PrivateKeyStore(this)), scope,
-    engine = engine, measurements = band.measurements, imports = band.store as ImportStore) }
+    engine = engine, measurements = band.measurements, imports = band.store as ImportStore,
+    personal = band.store as PersonalStore, plans = plans) }
 val insights: InsightEngine by lazy { PersonalInsights() }
 val voice: VoiceInput by lazy { PhoneVoice(this) }
 ```
@@ -16,6 +17,7 @@ Pass the `corrections` and `workoutLog` that rescore the affected days.
 - **Talking.** With a key, every reply is worded by the model from the facts and from where things stand (`VOICE` in `OpenBandAssistant`). `ReplyGuard` lets figures be rounded with a fitting word, and refuses figures that aren't in the facts, proven causes, diagnoses and claims that something was saved. After two refusals the fixed sentence is used, as it is without a key.
 - **A whole day.** `Moments` lays each thing the person says beside the heart rate, stress or workout at that time, and looks for what they didn't mention.
 - **Questions.** Up to two open questions are asked together. A rating is asked for once and otherwise kept as a note in their words. A drink that had the same caffeine the last times isn't asked about.
+- **Habits, water and weight.** With a `PlanStore` and a `MeasurementStore`, these are read from speech and offered as `Draft.HabitDone` and `Draft.Measured`. A glass counts as 250 ml and says so, and a bottle is asked about. The newest weight also goes to the profile. `PersonalInsights` holds each habit against sleep, resting heart rate and HRV of the next night, after at least 42 answered days. Days of a rest period that the person leaves out don't count as usual.
 - **Memory.** With a `PersonalStore` as the last parameter, lasting things the person says about themselves are kept in their exact words and go along with every message. They are listed by `remembered()`, deleted by `forget(id)`, and both also work in the chat. Clearing the chat keeps them.
 - **Scores.** `ScoreFacts` puts the results of `MetricsEngine` into words: sleep need, strain target, training load, fitness, sleep rhythm, stress, energy and steps. Imported Whoop values are named as Whoop's and never count as the person's usual.
 - **One kept conversation.** Every message is a row in the `ChatStore`, written by `ChatFormat`. Nothing is held in memory: `Talk` repeats the stored steps to go on with unsaved entries after a restart. Undo skips what was changed since.

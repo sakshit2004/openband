@@ -2,9 +2,13 @@ package com.openband.app.ai
 
 import com.openband.app.model.DailyMetrics
 import com.openband.app.model.Draft
+import com.openband.app.model.Habit
+import com.openband.app.model.HabitAnswer
 import com.openband.app.model.JournalEntry
 import com.openband.app.model.JournalKind
 import com.openband.app.model.LoggedWorkout
+import com.openband.app.model.Measurement
+import com.openband.app.model.MeasurementKind
 import com.openband.app.model.SleepCorrection
 import com.openband.app.model.SleepSession
 import com.openband.app.model.Workout
@@ -14,7 +18,8 @@ import java.util.Locale
 import kotlin.math.abs
 
 /** What the app already has, for comparing with what the person says. */
-internal class Recorded(val daily: Map<LocalDate, DailyMetrics>, val workouts: List<Workout>, val journal: List<JournalEntry> = emptyList()) {
+internal class Recorded(val daily: Map<LocalDate, DailyMetrics>, val workouts: List<Workout>, val journal: List<JournalEntry> = emptyList(),
+    /** Those that are still asked about. */ val habits: List<Habit> = emptyList(), /** Whether water and weight can be stored. */ val measures: Boolean = false) {
     /** What this drink had the last times, if that was always the same. Someone's usual coffee needs asking about only twice. */
     fun usualCaffeine(drink: String): Double? = journal.filter { it.kind == JournalKind.CAFFEINE && it.value > 0 && Entry.drink(it.note.orEmpty()) == drink }
         .sortedBy { it.timeMs }.takeLast(3).map { it.value }.takeIf { it.size >= 2 && it.distinct().size == 1 }?.first()
@@ -24,7 +29,11 @@ internal class Recorded(val daily: Map<LocalDate, DailyMetrics>, val workouts: L
 internal class Ask(val text: String, val choices: List<String>, val take: (String) -> Boolean)
 
 /** One thing the person said, on its way to a [Draft]. Whatever is missing or could mean two things is asked for. */
-internal class Entry(var piece: Piece, private val clock: Clock, private val recorded: Recorded) {
+internal class Entry(said: Piece, private val clock: Clock, private val recorded: Recorded) {
+    private val habit = recorded.habits.find { said.topic == Topic.HABIT && it.id == said.habit }
+    // What can't be stored in its own place is still worth a note.
+    var piece: Piece = if (said.topic == Topic.HABIT && habit == null || said.topic in MEASURED && !recorded.measures) said.copy(topic = Topic.NOTE) else said
+        private set
     private var moment: Long? = null
     private var span: Pair<Long, Long>? = null
     var value: Double? = null
@@ -48,6 +57,7 @@ internal class Entry(var piece: Piece, private val clock: Clock, private val rec
     } else when (piece.topic) {
         Topic.SLEEP -> nextForSleep()
         Topic.WORKOUT -> nextForWorkout()
+        Topic.HABIT -> null
         else -> nextForJournal()
     }
 
@@ -208,6 +218,14 @@ internal class Entry(var piece: Piece, private val clock: Clock, private val rec
                     listOf("50 mg", "100 mg", "200 mg")) { a -> number(a)?.takeIf { it in 1.0..1000.0 }?.also { value = it } != null }
                 topic == Topic.ALCOHOL -> (piece.amount?.let(::number)?.takeIf { it in 0.5..40.0 } ?: given(DRINKS))?.let { value = it } ?: return Ask("How many standard drinks was \"$what\"? One is about a small beer, a glass of wine or a shot.",
                     listOf("1", "2", "3", "4")) { a -> number(a)?.takeIf { it in 0.5..40.0 }?.also { value = it } != null }
+                topic == Topic.WATER -> water(piece.text + " " + piece.amount.orEmpty())?.let { value = it } ?: return Ask("How much water was \"$what\" in all?", listOf("250 ml", "500 ml", "1000 ml")) { a ->
+                    (water(a) ?: Regex("^\\D*(\\d{2,4})\\D*$").find(a)?.groupValues?.get(1)?.toDouble()?.takeIf { it in WATER_ML })?.also { value = it } != null }
+                topic == Topic.WEIGHT -> {
+                    val all = piece.text + " " + piece.amount.orEmpty()
+                    val bare = BARE_WEIGHT.find(all)?.groupValues?.get(1)
+                    weight(all)?.let { value = it } ?: return Ask(if (bare == null) "How much did you weigh, in kg or lb?" else "Is that $bare kg or $bare lb?", if (bare == null) emptyList() else listOf("$bare kg", "$bare lb")) { a ->
+                        (weight(a) ?: bare?.let { b -> weight("$b $a") })?.also { value = it } != null }
+                }
                 else -> value = 1.0
             }
         }
@@ -290,11 +308,34 @@ internal class Entry(var piece: Piece, private val clock: Clock, private val rec
     private fun words(c: Said.Clock) = "${c.hour}${if (c.minute > 0 || c.half == null && (c.hour > 12 || c.hour == 0)) ":%02d".format(Locale.ROOT, c.minute) else ""}${c.half?.let { " ${it.name.lowercase()}" }.orEmpty()}"
     private fun shortText() = piece.text.trim().trimEnd(',', '.').let { if (it.length > 60) it.take(57) + "..." else it }
 
+    private fun habitDate(): LocalDate = when (piece.day) {
+        DayWord.LAST_NIGHT -> clock.today.minusDays(1)
+        DayWord.EARLIER -> clock.today.minusDays(piece.back.toLong())
+        else -> clock.today
+    }
+
+    /** In ml. A bottle can be any size, so it is asked about. */
+    private fun water(text: String): Double? {
+        ML.find(text)?.let { return it.groupValues[1].toDouble().takeIf { v -> v in WATER_ML } }
+        if (HALF_LITRE.containsMatchIn(text)) return 500.0
+        LITRES.find(text)?.let { m -> return number(m.groupValues[1].replace(',', '.'))?.times(1000)?.takeIf { it in WATER_ML } }
+        val glasses = GLASSES.find(text)?.let { number(it.groupValues[1]) } ?: return null
+        return (glasses * GLASS_ML).takeIf { it in WATER_ML }?.also { remark = "I counted a glass as ${GLASS_ML.toInt()} ml." }
+    }
+
+    private fun weight(text: String): Double? = WEIGHED.find(text)?.let { m ->
+        val v = m.groupValues[1].replace(',', '.').toDouble()
+        (if (m.groupValues[2].startsWith("k", ignoreCase = true)) v else Math.round(v * KG_PER_LB * 10) / 10.0).takeIf { it in 25.0..350.0 }
+    }
+
     /** null when there is nothing to store. */
     fun draft(): Draft? {
         val s = span
         return when (piece.topic) {
             Topic.SLEEP -> if (s == null) null else Draft.Sleep(SleepCorrection(night!!, s.first, s.second), recorded.daily[night!!]?.sleep)
+            Topic.HABIT -> Draft.HabitDone(habit!!, HabitAnswer(habit.id, habitDate(), piece.done))
+            Topic.WATER -> Draft.Measured(Measurement(moment!!, MeasurementKind.WATER_ML, value!!, StoredDraft.PERSON), piece.text.trim())
+            Topic.WEIGHT -> Draft.Measured(Measurement(moment!!, MeasurementKind.WEIGHT_KG, value!!, StoredDraft.PERSON), piece.text.trim())
             Topic.WORKOUT -> if (s == null) null else Draft.Exercise(LoggedWorkout(s.first, s.second, workoutName()))
             else -> Draft.Journal(JournalEntry(moment!!, piece.topic.journal ?: JournalKind.NOTE, value!!, piece.text.trim().ifEmpty { null }))
         }
@@ -308,7 +349,7 @@ internal class Entry(var piece: Piece, private val clock: Clock, private val rec
         return (draft() ?: kept)?.let { Moments.Told(it, piece.start != null) }
     }
 
-    fun describe(): String = "${piece.topic.name.lowercase()}: \"${shortText()}\"${moment?.let { " at ${clock.show(it)}" }.orEmpty()}${span?.let { " ${show(it)}" }.orEmpty()}"
+    fun describe(): String = "${if (piece.topic == Topic.HABIT) "habit ${habit!!.name}, ${if (piece.done) "done" else "not done"}" else piece.topic.name.lowercase()}: \"${shortText()}\"${moment?.let { " at ${clock.show(it)}" }.orEmpty()}${span?.let { " ${show(it)}" }.orEmpty()}"
 
     companion object {
         /** "Around 1 am" and 1:25 are the same night to a person. */
@@ -317,6 +358,16 @@ internal class Entry(var piece: Piece, private val clock: Clock, private val rec
         private val DATE = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
         val YES = Regex("^\\W*(yes|yeah|yep|yup|ya|correct|right|exactly|sure|that's right|it was|true)\\b", RegexOption.IGNORE_CASE)
         val NO = Regex("^\\W*(no|nope|nah|wrong|something else|not)\\b", RegexOption.IGNORE_CASE)
+        private val MEASURED = setOf(Topic.WATER, Topic.WEIGHT)
+        private val WATER_ML = 30.0..5000.0
+        private const val GLASS_ML = 250.0
+        private const val KG_PER_LB = 0.45359237
+        private val ML = Regex("(\\d{2,4})\\s*(?:ml|millilit(?:er|re)s?)\\b", RegexOption.IGNORE_CASE)
+        private val HALF_LITRE = Regex("\\bhalf (?:a )?(?:l|lit(?:er|re))\\b", RegexOption.IGNORE_CASE)
+        private val LITRES = Regex("\\b(\\d+(?:[.,]\\d+)?|a|one|two|three|four)\\s*(?:l|lit(?:er|re)s?)\\b", RegexOption.IGNORE_CASE)
+        private val GLASSES = Regex("\\b(\\d+|an?|one|two|three|four|five|six)\\s+(?:\\w+\\s+)?(?:glass(?:es)?|cups?)\\b", RegexOption.IGNORE_CASE)
+        private val WEIGHED = Regex("(\\d{2,3}(?:[.,]\\d)?)\\s*(kgs?|kilos?|kilograms?|lbs?|pounds?)\\b", RegexOption.IGNORE_CASE)
+        private val BARE_WEIGHT = Regex("weigh\\w*\\D*(\\d{2,3}(?:[.,]\\d)?)(?![\\d:])", RegexOption.IGNORE_CASE)
         private val DRINK = Regex("\\b(coffee|espresso|latte|cappuccino|tea|chai|matcha|energy drink|red ?bull)s?\\b", RegexOption.IGNORE_CASE)
         private val REGULAR = Regex("\\b(?:normal|regular|usual|standard|ordinary)\\b", RegexOption.IGNORE_CASE)
         private val SEVERAL = Regex("\\b(two|three|four|five|couple|few|double|\\d+)\\s+(?:\\w+\\s+)?(coffee|espresso|latte|cappuccino|tea|chai|matcha|energy drink|red ?bull)s?\\b", RegexOption.IGNORE_CASE)
