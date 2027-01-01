@@ -162,7 +162,7 @@ internal fun IndexSheet(log: List<Pair<String, () -> Unit>>, groups: List<IndexG
 
 @Composable
 private fun RowScope.IndexValue(text: String, missing: Boolean) =
-    Text(text, Modifier.weight(1.2f), style = if (missing) Type.small else Type.body, color = if (missing) LocalPalette.current.muted else LocalPalette.current.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
+    Box(Modifier.weight(1.2f), Alignment.CenterEnd) { Text(text, style = if (missing) Type.small else Type.body, color = if (missing) LocalPalette.current.muted else LocalPalette.current.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End) }
 
 /** On is filled and to the right. */
 @Composable

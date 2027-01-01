@@ -37,6 +37,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -91,7 +92,7 @@ internal fun AlarmScreen(
 
                 Row(Modifier.fillMaxWidth().padding(top = 20.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Surface({ picking = true }, Modifier.semantics { contentDescription = "Wake up by ${alarm.time.show()}. Change the time." }, color = Color.Transparent, contentColor = if (alarm.enabled) Field.nightInk else Color(0xFFA9ACDD)) {
-                        Text(alarm.time.show(), style = Type.hero.copy(fontSize = 84.sp, lineHeight = 88.sp))
+                        Text(alarm.time.show(), style = with(LocalDensity.current) { Type.hero.copy(fontSize = 72.dp.toSp(), lineHeight = 76.dp.toSp()) })
                     }
                     Toggle(alarm.enabled, "Alarm") { onChange(alarm.copy(enabled = it)) }
                 }

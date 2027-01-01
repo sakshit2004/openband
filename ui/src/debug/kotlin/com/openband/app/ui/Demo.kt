@@ -379,6 +379,12 @@ internal val demoTold: List<Draft> = listOf(
     Draft.Journal(JournalEntry(demoNow, JournalKind.ENERGY, 1.0, "exhausted")),
 )
 
+/** What a message that sets things up becomes. */
+internal val demoSetUp = listOf(
+    Draft.Change("Silent wake alarm at 06:30", "Every weekday, up to 30 min earlier if you already seem awake. Before: 07:00 every day.", "alarm"),
+    Draft.Change("Sleep goal of 7h 30m", "5 nights a week", "goal"),
+)
+
 internal val demoInsight = Insight(
     "said.demo", demoNow, "Low energy after a short night", "You rated your energy 2 of 5 and slept less than usual. One day can't show that they belong together.",
     InsightConfidence.LOW, listOf("Sleep 5h 50m, usually 7h 03m"), "Try going to bed a little earlier tonight.",

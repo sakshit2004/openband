@@ -371,6 +371,7 @@ class ScreensTest {
         correctConfirmed(activity) { current = it }
         talk(activity) { current = it }
         tell(activity) { current = it }
+        setUp(activity) { current = it }
         touch(activity) { current = it }
         longTalk(activity) { current = it }
         oldTalk(activity) { current = it }
@@ -633,6 +634,26 @@ class ScreensTest {
         tap(view, "Undo all")
         follow(view) { "Taken back. Nothing from this is saved." in words(view) }
         assertEquals(emptyList<Draft>(), assistant.stored)
+    }
+
+    /** What is set up by telling is shown in full, and what the reply is based on only after a tap. */
+    private fun setUp(activity: ComponentActivity, show: (Shot) -> Unit) {
+        val based = "Sleep 5h 50m, usually 7h 03m"
+        val reply = AssistantReply("Done. You already have a goal for steps. Replace it?", true, listOf("Yes, replace it", "Leave it out"), demoSetUp, listOf(based))
+        val assistant = DemoAssistant(true, reply).apply { byItself = true }
+        show(Shot("set up") { Demo(Opening(Tab.AI), assistant = assistant) })
+        val view = activity.window.decorView
+        follow(view) { "How did I sleep this week?" in words(view) }
+        tap(view, "How did I sleep this week?")
+        follow(view) { "Saved" in words(view) }
+        shoot(activity, "chat-set-up")
+        assertTrue("${words(view)}", demoSetUp.all { it.title in words(view) && it.detail in words(view) } && based !in words(view))
+        tap(view, "See what this is based on")
+        follow(view) { based in words(view) }
+        assertTrue(based in words(view))
+        tap(view, "Remove ${demoSetUp[1].title}")
+        follow(view) { demoSetUp[1].title !in words(view) }
+        assertEquals(listOf(demoSetUp[0]), assistant.stored)
     }
 
     /** With a finger: a tap, a slide, a hold, and a move up that must scroll the page instead. */
@@ -922,7 +943,7 @@ class ScreensTest {
         shoot(activity, "chat-waiting")
         assertTrue("Still working on it. Long messages can take half a minute." in words(view))
         assistant.answer()
-        follow(view)
+        follow(view) { "Save all 14" in words(view) }
         shoot(activity, "chat-long-top")
         assertTrue("Save all 14" in words(view))
         val list = scrollers(view).first()

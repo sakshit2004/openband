@@ -79,6 +79,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
@@ -482,7 +483,13 @@ private fun ReplyBlock(reply: AssistantReply, state: DraftState, last: Boolean, 
     LaunchedEffect(state) { delay(600); settled = true }
     Column(Modifier.fillMaxWidth()) {
         Text(reply.text, if (last) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier, style = Type.lead)
-        if (reply.evidence.isNotEmpty()) Evidence(reply.evidence, Modifier.padding(top = 10.dp))
+        if (reply.evidence.isNotEmpty()) {
+            var open by rememberSaveable { mutableStateOf(false) }
+            Surface({ open = !open }, Modifier.padding(top = 4.dp), color = Color.Transparent, contentColor = palette.muted) {
+                Text(if (open) "Hide what this is based on" else "See what this is based on", Modifier.padding(vertical = 10.dp), style = Type.small.copy(textDecoration = TextDecoration.Underline))
+            }
+            if (open) reply.evidence.forEach { Text(it, Modifier.padding(bottom = 2.dp), style = Type.small, color = palette.muted) }
+        }
         reply.problem?.let { Text(problemText(it), Modifier.padding(top = 8.dp), style = Type.small, color = palette.muted) }
         if (last && reply.problem == AssistantProblem.KEY_REFUSED) Pill("Change the key", palette.panel, palette.ink, onSetup, Modifier.padding(top = 8.dp))
         if (last && reply.choices.isNotEmpty()) {
@@ -520,17 +527,20 @@ private fun Evidence(lines: List<String>, modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DraftCard(draft: DraftText, /** What the cross does. */ action: String, onLeaveOut: (() -> Unit)?) {
     val palette = LocalPalette.current
-    Surface(Modifier.fillMaxWidth().padding(top = 8.dp), shape = RectangleShape, border = edge(), color = palette.panel, contentColor = palette.ink) {
-        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Surface(Modifier.fillMaxWidth().padding(top = 6.dp), shape = RectangleShape, border = edge(), color = palette.panel, contentColor = palette.ink) {
+        Row(Modifier.padding(start = 14.dp, end = 2.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp).semantics(mergeDescendants = true) {}) {
-                Text(draft.title, style = Type.small, color = palette.muted)
-                Text(draft.value, style = Type.strong)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    if (draft.title.isNotEmpty()) Text(draft.title, color = palette.muted)
+                    Text(draft.value, style = Type.strong)
+                }
                 if (draft.detail != null) Text(draft.detail, style = Type.small, color = palette.muted)
             }
-            if (onLeaveOut != null) GlyphButton(Glyph.CLOSE, "$action ${draft.title}, ${draft.value}", onLeaveOut, palette.muted)
+            if (onLeaveOut != null) GlyphButton(Glyph.CLOSE, "$action ${listOf(draft.title, draft.value).filter { it.isNotEmpty() }.joinToString()}", onLeaveOut, palette.muted)
         }
     }
 }
@@ -587,7 +597,7 @@ internal fun AiSetupScreen(assistant: Assistant, enabled: Boolean, zone: ZoneId,
         }
     }
     if (asking) {
-        Confirm("Clear the whole chat?", "All messages are deleted from this phone. That cannot be undone. Journal entries, nights and workouts you saved stay. So does what it remembers about you, which you can delete one by one on this page.", "Clear chat", "Keep it", palette, { asking = false }) {
+        Confirm("Clear the whole chat?", "All messages are deleted from this phone. That cannot be undone. Everything you saved stays, such as journal entries, nights, workouts and goals. So does what it remembers about you, which you can delete one by one on this page.", "Clear chat", "Keep it", palette, { asking = false }) {
             asking = false
             scope.launch { assistant.clearChat(); cleared = true }
         }
@@ -610,7 +620,7 @@ internal fun AiSetupScreen(assistant: Assistant, enabled: Boolean, zone: ZoneId,
             Column(Modifier.navigationBarsPadding().padding(start = Gutter, end = Gutter, top = 24.dp, bottom = 32.dp)) {
                 SectionTitle("What leaves this phone")
                 Text(
-                    "When the assistant is on, what you write or say to it goes to OpenRouter and the AI provider it picks. Up to 12 of the latest messages of this chat go with it, and the results and journal entries that fit, such as your average heart rate around a time you mention. What it remembers about you goes with every message. With every message also go last night's sleep, recovery, heart rate figures, strain, stress and workouts of today, and what you logged today, including food and water. So do the names of the habits you keep an eye on, and whether you are taking a break. Your goals, habit answers and weight go only when they fit. Only providers that don't keep your messages are used. Your heart rate recordings, routes, medicine and cycle log never go. Speech is turned into text on this phone, and the sound is not kept. If your phone can only do that online, the app asks first. Only if you agree to have voice messages recorded does the sound itself go out, to OpenRouter and a transcription provider that promises not to keep it.",
+                    "When the assistant is on, what you write or say to it goes to OpenRouter and the AI provider it picks. Up to 12 of the latest messages of this chat go with it, and the results and journal entries that fit, such as your average heart rate around a time you mention. What it remembers about you goes with every message. With every message also go last night's sleep, recovery, heart rate figures, strain, stress and workouts of today, and what you logged today, including food and water. So do the names of the habits you keep an eye on, and whether you are taking a break. Your goals, habit answers and weight go only when they fit. When you ask it to set something up, your goals, habits, rest days, alarm, reminders, routines and training plan go along too, and whether a trip is planned. If you tell it a blood pressure or glucose reading, those words are sent as well. Readings stored in the app are not. Only providers that don't keep your messages are used. Your heart rate recordings, routes, medicine and cycle log never go. Speech is turned into text on this phone, and the sound is not kept. If your phone can only do that online, the app asks first. Only if you agree to have voice messages recorded does the sound itself go out, to OpenRouter and a transcription provider that promises not to keep it.",
                     Modifier.padding(top = 8.dp),
                 )
                 Text("OpenRouter may charge your account for messages.", Modifier.padding(top = 8.dp), color = palette.muted)
