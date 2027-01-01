@@ -16,19 +16,20 @@ internal data class QueryPlan(val items: List<Query>) {
         const val MAX_ITEMS = 8
 
         /** Reads a model's plan. Anything unknown or malformed is dropped, never guessed at. */
-        fun parse(items: JsonArray?): QueryPlan = QueryPlan(items.orEmpty().mapNotNull { e ->
+        /** @param habits ids of the person's habits */
+        fun parse(items: JsonArray?, habits: List<String> = emptyList()): QueryPlan = QueryPlan(items.orEmpty().mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
             fun text(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull
             fun int(k: String) = (o[k] as? JsonPrimitive)?.intOrNull
             Score.of(text("series"))?.let { return@mapNotNull Query(Op.SCORE, it.id) }
             val op = Op.entries.find { it.name.equals(text("op"), ignoreCase = true) } ?: return@mapNotNull null
-            val series = text("series")?.takeIf { it in IDS }
-            val with = text("with")?.takeIf { it in IDS }
+            val series = text("series")?.takeIf { it in IDS || it in habits }
+            val with = text("with")?.takeIf { it in IDS || it in habits }
             if ((series == null && op != Op.ENTRIES) || (op == Op.RELATE && with == null)) return@mapNotNull null
             Query(op, series.orEmpty(), with, (int("days") ?: 7).coerceIn(1, 365), (int("ago") ?: 0).coerceIn(0, 730))
         }.take(MAX_ITEMS))
 
-        val IDS = (Series.measured + Series.journal).map { it.id }
+        val IDS = (Series.measured + Series.journal + Series.entered).map { it.id }
         val ALL_IDS = IDS + Score.entries.map { it.id }
     }
 }
@@ -36,10 +37,10 @@ internal data class QueryPlan(val items: List<Query>) {
 /** Finds what a question is about on the phone, without a model. */
 internal object LocalPlanner {
 
-    fun mentioned(question: String): List<Series> {
+    fun mentioned(question: String, habits: List<Series> = emptyList()): List<Series> {
         var text = " " + question.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ") + " "
         val hits = mutableListOf<Pair<Int, Series>>()
-        val words = (Series.measured + Series.journal).flatMap { s ->
+        val words = (Series.measured + Series.journal + Series.entered + habits).flatMap { s ->
             s.words.map { w -> w.replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim() to s }
         }.filter { it.first.isNotEmpty() }.groupBy({ it.first }, { it.second })
         // Longest first, so "heart rate variability" is not also read as "heart rate".
@@ -52,10 +53,10 @@ internal object LocalPlanner {
         return hits.sortedBy { it.first }.map { it.second }.distinctBy { it.id }
     }
 
-    fun plan(question: String): QueryPlan {
+    fun plan(question: String, habits: List<Series> = emptyList()): QueryPlan {
         val q = question.lowercase()
         Score.mentioned(question).takeIf { it.isNotEmpty() }?.let { s -> return QueryPlan(s.take(3).map { Query(Op.SCORE, it.id) }) }
-        val found = mentioned(question)
+        val found = mentioned(question, habits)
         val days = when {
             Regex("\\byear\\b").containsMatchIn(q) -> 365
             Regex("\\bmonth\\b").containsMatchIn(q) -> 30

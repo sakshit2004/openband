@@ -13,6 +13,7 @@ class ScoreTest {
     private val now = at("2030-03-10T16:00")
     private class Steps(val list: List<Measurement>) : MeasurementStore {
         override suspend fun addMeasurements(measurements: List<Measurement>) = TODO()
+        override suspend fun deleteMeasurement(measurement: Measurement) = TODO()
         override fun measurements(kind: String, startMs: Long, endMs: Long) = flowOf(list.filter { it.kind == kind && it.timeMs in startMs until endMs })
     }
     private fun TestScope.person(store: FakeStore, steps: List<Measurement> = emptyList(), nowMs: Long = now, model: LanguageModel = FakeModel()) =

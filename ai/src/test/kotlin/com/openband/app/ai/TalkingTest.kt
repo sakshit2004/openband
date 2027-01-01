@@ -66,21 +66,22 @@ class TalkingTest {
         assertTrue(r.evidence.isNotEmpty())
     }
 
-    @Test fun `a rating is asked for once and then kept in words`() = runTest {
-        var read = reading(item("energy", "kinda tired"), item("meal", "lunch at 1", "1", "pm"))
-        val a = person(FakeStore(), model({ read }, "How would you rate your energy, 1 to 5?"))
-        assertTrue(a.send("kinda tired, lunch at 1").asking)
+    @Test fun `a feeling is never asked about, an unclear drink once`() = runTest {
+        var read = reading(item("energy", "kinda tired"), item("alcohol", "drinks at 9", "9", "am"))
+        val store = FakeStore(); val a = person(store, model({ read }, "How many was that?"))
+        assertTrue(a.send("kinda tired, drinks at 9").asking)
+        assertEquals(JournalKind.NOTE, store.journal.single().kind)
         read = reading(item("note", "met Alex"))
-        val r = a.send("anyway I met Alex")
-        assertFalse(r.asking); assertEquals(listOf(JournalKind.NOTE, JournalKind.MEAL, JournalKind.NOTE), r.drafts.map { (it as Draft.Journal).entry.kind })
-        assertTrue(a.assistant.save(a.last().id))
+        assertFalse(a.send("anyway I met Alex").asking)
+        assertEquals(listOf("kinda tired", "drinks at 9", "met Alex"), store.journal.map { it.note })
     }
 
     @Test fun `open questions are asked together and can be left out together`() = runTest {
-        val a = person(FakeStore(), model({ reading(item("energy", "tired"), item("caffeine", "coffee at 9", "9", "am"), item("meal", "lunch at 1", "1", "pm")) }, "Energy 1 to 5, and was it a regular coffee?"))
-        val r = a.send("tired, coffee at 9, lunch at 1")
-        assertEquals(listOf("Leave those out"), r.choices)
-        assertEquals(1, a.send("Leave those out").drafts.size)
+        val store = FakeStore()
+        val a = person(store, model({ reading(item("meal", "had a burrito"), item("alcohol", "drinks at 9", "9", "am"), item("meal", "lunch at 1", "1", "pm")) }, "When was the burrito, and how many drinks?"))
+        val r = a.send("had a burrito, drinks at 9, lunch at 1")
+        assertEquals(listOf("Leave those out"), r.choices); assertEquals("lunch at 1", store.journal.single().note)
+        assertFalse(a.send("Leave those out").asking); assertEquals(1, store.journal.size)
     }
 
     @Test fun `a coffee someone always has the same is asked about only twice`() = runTest {
