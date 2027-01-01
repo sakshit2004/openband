@@ -40,6 +40,12 @@ internal const val SENDS_ALL = "The assistant now sends more to OpenRouter.\nAlw
 /** The next thing to read, null when the person has read it all. */
 internal fun unreadSends(read: Int): String? = if (SENDS.size - read > 1) SENDS_ALL else SENDS.getOrNull(read)
 
+/** Who writes down recorded voice messages. Changing it shows [VOICE_NOTE] again to everybody who records. */
+internal const val VOICE_WRITERS = "Google or Microsoft"
+
+/** For a person who agreed to recording when somebody else wrote the messages down. */
+internal const val VOICE_NOTE = "Voice messages are now written down by a different AI model, from $VOICE_WRITERS, through OpenRouter. It promises not to keep them."
+
 /** @param since the [NEWS] it came with, so that a person sees only what they have not closed yet */
 internal data class NewsItem(val since: Int, val title: String, val text: String, val onOpen: () -> Unit)
 
@@ -66,6 +72,10 @@ internal class ScreenMemory(context: Context) {
     var record: Boolean?
         get() = if (saved.contains("record voice")) saved.getBoolean("record voice", false) else null
         set(value) = saved.edit().run { if (value == null) remove("record voice") else putBoolean("record voice", value) }.apply()
+    /** The [VOICE_WRITERS] the person knows about. */
+    var voiceWriters: String?
+        get() = saved.getString("voice writers", null)
+        set(value) = saved.edit().putString("voice writers", value).apply()
     var unit: WeightUnit
         get() = if (saved.getString("weight", null) == WeightUnit.LB.word) WeightUnit.LB else WeightUnit.KG
         set(value) = saved.edit().putString("weight", value.word).apply()

@@ -338,7 +338,9 @@ internal fun OpenBandApp(
     val memory = remember(screenContext) { ScreenMemory(screenContext) }
     var unit by remember(memory) { mutableStateOf(memory.unit) }
     var record by remember(memory) { mutableStateOf(memory.record) }
-    val onRecord: (Boolean) -> Unit = { record = it; memory.record = it }
+    var voiceWriters by remember(memory) { mutableStateOf(memory.voiceWriters) }
+    val knowWriters = { voiceWriters = VOICE_WRITERS; memory.voiceWriters = VOICE_WRITERS }
+    val onRecord: (Boolean) -> Unit = { record = it; memory.record = it; if (it) knowWriters() }
     var setDraft by remember { mutableStateOf<SetDraft?>(null) }
     val lifts = strength?.takeIf { workoutLog != null }?.let { store ->
         StrengthActions(
@@ -890,7 +892,10 @@ internal fun OpenBandApp(
                     { sheet = Sheet.PROFILE }, onDate,
                 )
             }
-            Tab.AI -> assistant?.let { ChatScreen(it, voice, composer, scope, now, zone, unit, record, onRecord, unreadSends(sendsRead), { readSends(SENDS.size) }) { page = Page.AI_SETUP } }
+            Tab.AI -> assistant?.let { ChatScreen(it, voice, composer, scope, now, zone, unit, record, onRecord, 
+                listOfNotNull(unreadSends(sendsRead), VOICE_NOTE.takeIf { record == true && voiceWriters != VOICE_WRITERS }).joinToString("\n").ifEmpty { null },
+                { readSends(SENDS.size); if (record == true) knowWriters() },
+            ) { page = Page.AI_SETUP } }
             Tab.HEALTH -> HealthTab(
                 readings, stressPoints(source, engine, todayData, usualRows).orEmpty(), stressEntry, fitnessEntry,
                 onMonitor = { page = Page.HEALTH },

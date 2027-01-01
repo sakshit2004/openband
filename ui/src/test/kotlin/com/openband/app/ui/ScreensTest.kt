@@ -908,6 +908,7 @@ class ScreensTest {
         tap(view, "Yes, record it")
         follow(view) { voice.recording }
         assertTrue(voice.recording)
+        assertEquals("The question named them", VOICE_WRITERS, saved.getString("voice writers", null))
         follow(view) { words(view).any { it.startsWith("Listening, 0:0") } }
         shoot(activity, "voice-recording")
         assertTrue("${words(view)}", words(view).any { it.startsWith("Listening, 0:0") })
@@ -1065,6 +1066,19 @@ class ScreensTest {
         show(Shot("sends again", content = app(before)))
         follow(view) { "Assistant" in words(view) }
         assertTrue("${words(view)}", "Assistant" in words(view) && "Got it" !in words(view))
+
+        // Only for a person who agreed to recording before, and only once.
+        saved.edit().putBoolean("record voice", true).remove("voice writers").commit()
+        show(Shot("writers", content = app(before)))
+        follow(view) { VOICE_NOTE in words(view) }
+        assertTrue("${words(view)}", VOICE_NOTE in words(view))
+        shoot(activity, "chat-voice-note")
+        tap(view, "Got it")
+        follow(view) { "Got it" !in words(view) }
+        show(Shot("writers again", content = app(before)))
+        follow(view) { "Assistant" in words(view) }
+        assertTrue("${words(view)}", "Got it" !in words(view))
+        saved.edit().remove("record voice").remove("voice writers").commit()
 
         saved.edit().remove("sends").commit()
         val later = DemoAssistant()
