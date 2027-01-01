@@ -14,12 +14,18 @@ enum class AssistantProblem {
     FAILED,
 }
 
-/** Something the person said, understood and ready to store. Nothing is stored before [Assistant.save]. */
+/**
+ * Something the person said, understood well enough to store. What is clear is stored at once and can be undone. What is
+ * unclear is asked about first, and never guessed.
+ */
 sealed interface Draft {
     data class Journal(val entry: JournalEntry) : Draft
     /** [recorded] is the night the app shows now, which this would replace. null when it has none. */
     data class Sleep(val correction: SleepCorrection, val recorded: SleepSession?) : Draft
-    data class Exercise(val workout: LoggedWorkout) : Draft
+    /** @param sets in the order they were told, with [StrengthSet.workoutId] 0 until they are stored */
+    data class Exercise(val workout: LoggedWorkout, val sets: List<StrengthSet> = emptyList()) : Draft
+    /** A meal. Numbers the person didn't give themselves are [NumbersFrom.ESTIMATE]. */
+    data class Food(val entry: FoodEntry) : Draft
     /** Water or weight, see [MeasurementKind]. [words] is what the person said. */
     data class Measured(val measurement: Measurement, val words: String) : Draft
     data class HabitDone(val habit: Habit, val answer: HabitAnswer) : Draft
@@ -27,7 +33,7 @@ sealed interface Draft {
 
 data class AssistantReply(
     val text: String,
-    /** True when [text] ends in a question that has to be answered before anything can be saved. */
+    /** True when [text] ends in a question about something that is still open. What was clear may already be stored. */
     val asking: Boolean = false,
     /** Quick answers. Pass the chosen one to [Assistant.send]. The person can always type something else. */
     val choices: List<String> = emptyList(),
@@ -41,11 +47,11 @@ data class AssistantReply(
 enum class DraftState {
     /** Nothing to save, or it is too late: a later message took the entries over or replaced them. */
     CLOSED,
-    /** Understood so far, but [AssistantReply.asking] comes first. */
+    /** Understood so far, but nothing is stored before the question in [AssistantReply.asking] is answered. */
     ASKING,
-    /** Offer to save them, or to leave some out. */
+    /** Not stored, because that failed. Offer to save them, or to leave some out. */
     OFFERED,
-    /** Offer to undo. */
+    /** Stored. Offer to undo all of it, or to leave one out. The reply can still be [AssistantReply.asking] about the rest. */
     SAVED,
     TAKEN_BACK,
     /** The person left all of them out. */
@@ -89,11 +95,11 @@ interface Assistant {
      * Ignored while [answering]. Typing "yes" to an offer to save is the same as [save].
      */
     fun send(text: String)
-    /** Stores the entries of an OFFERED message. All or nothing. False when that failed and nothing was stored. */
+    /** Stores the entries of an OFFERED message, for when that didn't work by itself. All or nothing. False when that failed and nothing was stored. */
     suspend fun save(messageId: Long): Boolean
-    /** Takes back exactly what [save] stored, also after the app was closed. False when that failed. */
+    /** Takes back exactly what a SAVED message stored, also after the app was closed. False when that failed. */
     suspend fun undo(messageId: Long): Boolean
-    /** Drops one entry of an OFFERED message. */
+    /** Drops one entry of an OFFERED message. In a SAVED one, takes back just that entry. */
     suspend fun leaveOut(messageId: Long, draft: Draft)
 
     /** What the assistant remembers about the person, in their own words, oldest first. */
