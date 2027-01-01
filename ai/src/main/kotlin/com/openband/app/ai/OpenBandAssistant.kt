@@ -425,7 +425,7 @@ class OpenBandAssistant(
         private suspend fun closeLast() {
             val last = before.lastOrNull() ?: return
             val r = last.body.reply ?: return
-            if (r.drafting == DraftState.SAVED && r.talk.isNotEmpty()) { last.change(r.settled()); return }
+            if (r.drafting == DraftState.SAVED && r.talk.isNotEmpty()) { last.change(r.settled().copy(waitsFor = r.waitsFor)); return }
             if (now - last.timeMs <= SAME_TALK_MS && (r.drafting == DraftState.ASKING || r.drafting == DraftState.OFFERED))
                 last.change(r.copy(state = DraftState.CLOSED.name, choices = emptyList(), drafts = emptyList(), talk = emptyList()))
         }

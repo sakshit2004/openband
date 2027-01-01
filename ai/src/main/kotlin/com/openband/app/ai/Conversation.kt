@@ -83,7 +83,7 @@ internal class Entry(said: Piece, private val clock: Clock, private val recorded
     /** A number for this in their own words. */
     private fun given(): Double? = when {
         piece.topic.isRating -> given(RATED) ?: rating() ?: piece.level?.toDouble()
-        piece.topic == Topic.ALCOHOL -> piece.amount?.let(::number)?.takeIf { it in 0.5..40.0 } ?: given(DRINKS)
+        piece.topic == Topic.ALCOHOL -> count()?.takeIf { it in 0.5..40.0 } ?: given(DRINKS)
         piece.topic == Topic.CAFFEINE -> given(MG) ?: piece.amount?.let { MG.find(it) }?.groupValues?.get(1)?.toDouble()
         piece.topic == Topic.WATER -> water(piece.text + " " + piece.amount.orEmpty())
         piece.topic == Topic.WEIGHT -> weight(piece.text + " " + piece.amount.orEmpty())
@@ -348,6 +348,12 @@ internal class Entry(said: Piece, private val clock: Clock, private val recorded
         remark = "I took ${it.toInt()} mg for \"${shortText()}\", like the last times."
     }
 
+    /** How many, unless that number is the time, as in "a coffee at 9". */
+    private fun count(): Double? = piece.amount?.let(::number)?.takeIf { n ->
+        val left = Times.find(piece.text).map { it.at }.sortedByDescending { it.first }.fold(piece.text) { t, at -> t.replaceRange(at, " ") }
+        left == piece.text || Regex("\\w+(?:\\.\\d+)?").findAll(left).any { number(it.value) == n }
+    }
+
     /** What such a drink usually has, for someone who would rather not be asked. */
     private fun typical(): Double? {
         if (!piece.auto) return null
@@ -355,7 +361,7 @@ internal class Entry(said: Piece, private val clock: Clock, private val recorded
         val name = DRINK.findAll(all).map { it.groupValues[1].lowercase().replace(" ", "") }.distinct().singleOrNull() ?: return null
         val each = when (name) { "tea", "chai" -> 50.0; "espresso" -> 65.0; "matcha" -> 60.0; "energydrink", "redbull" -> 80.0; else -> 100.0 }
         val many = SEVERAL.find(all)?.groupValues?.get(1)?.lowercase()
-        val count = when (many) { null -> piece.amount?.let(::number) ?: 1.0; "couple", "double" -> 2.0; "few" -> return null; else -> number(many) ?: return null }
+        val count = when (many) { null -> count() ?: 1.0; "couple", "double" -> 2.0; "few" -> return null; else -> number(many) ?: return null }
         if (count !in 0.5..10.0) return null
         // Kept with the entry, so it is never taken for something the person said.
         piece = piece.copy(text = "${piece.text.trim().trimEnd(',', '.')} (assumed ${(each * count).toInt()} mg)")

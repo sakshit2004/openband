@@ -107,6 +107,18 @@ class FillingTest {
         a.send("like three I think"); val beer = store.journal.last(); assertEquals(3.0, beer.value); assertEquals(at("2030-03-09T21:00"), beer.timeMs)
     }
 
+    @Test fun `a time is never an amount`() = runTest {
+        val a = person(); reads(item("caffeine", "coffee at 9", """"start":"9","start_half":"am","amount":"9""""), item("alcohol", "two beers at 1", """"start":"1","start_half":"pm","amount":"two""""))
+        a.send("coffee at 9 and two beers at 1"); assertEquals(setOf(100.0, 2.0), store.journal.map { it.value }.toSet())
+    }
+
+    @Test fun `a question is dropped when it was passed over, also when other things are filled in`() = runTest {
+        val a = person(); reads(item("alcohol", "had some beers", """"start":"1","start_half":"pm""""), item("meal", "eggs at 9", eggs)); say = "How many?"
+        assertTrue(a.send("had some beers at 1, eggs at 9").asking)
+        for ((i, w) in listOf("rice at 1", "soup at 2", "a pear at 3").withIndex()) { reads(item("meal", w, """"start":"${i + 1}","start_half":"pm"""")); a.send(w) }
+        assertFalse(a.last().reply!!.asking)
+    }
+
     @Test fun `a new number keeps the first words`() = runTest {
         val a = person(); reads(item("soreness", "legs are sore from yesterday", "\"level\":2"), item("caffeine", "coffee at 9", """"start":"9","start_half":"am""""))
         a.send("legs are sore from yesterday, coffee at 9")
