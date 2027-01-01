@@ -87,7 +87,7 @@ internal fun TilesScreen(tiles: List<Tile>, hidden: Set<String>, onHidden: (Set<
     val palette = LocalPalette.current
     Screen(palette.surface) {
         ColourField(Field.heart) {
-            PageBar("Your Today screen", Field.ink, onBack)
+            PageBar("Your Today page", Field.ink, onBack)
             Text("Pick what you want to see first.", Modifier.padding(start = Gutter, end = Gutter, top = 16.dp, bottom = 24.dp).semantics { heading() }, style = Type.headline)
         }
         Column(Modifier.padding(start = Gutter, end = Gutter, top = 12.dp)) {
@@ -95,7 +95,7 @@ internal fun TilesScreen(tiles: List<Tile>, hidden: Set<String>, onHidden: (Set<
                 ToggleRow(t.title, null, t.title !in hidden) { onHidden(if (it) hidden - t.title else hidden + t.title) }
                 HorizontalDivider(color = palette.rule)
             }
-            Text("Everything stays in its own tab or in this list, also when it is off here.", Modifier.padding(top = 12.dp), style = Type.small, color = palette.muted)
+            Text("What is off here stays behind the +.", Modifier.padding(top = 12.dp), style = Type.small, color = palette.muted)
             if (widget != null) {
                 SectionTitle("On your home screen", Modifier.padding(top = 28.dp))
                 Text(

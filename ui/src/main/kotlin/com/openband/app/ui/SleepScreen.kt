@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -88,7 +88,7 @@ internal fun SleepScreen(day: DayData?, history: List<DailyMetrics>, zone: ZoneI
             )
             if (alarm != null && day.isToday) AlarmRow(alarm, Modifier.padding(start = Gutter, end = Gutter, top = 8.dp), Field.nightPanel)
             if (tonight != null && day.isToday) {
-                Surface(tonight.onOpen, Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 8.dp), shape = RoundedCornerShape(20.dp), color = Field.nightPanel, contentColor = Field.nightInk) {
+                Surface(tonight.onOpen, Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 8.dp), shape = RectangleShape, border = edge(), color = Field.nightPanel, contentColor = Field.nightInk) {
                     Row(Modifier.padding(18.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(tonight.title, style = Type.strong)
@@ -141,7 +141,7 @@ internal fun SleepScreen(day: DayData?, history: List<DailyMetrics>, zone: ZoneI
                     lanes.forEach { lane ->
                         val total = night.stages.filter { it.stage == lane.stage }.sumOf { it.durationMs }
                         Row(Modifier.weight(1f), Arrangement.spacedBy(10.dp)) {
-                            Canvas(Modifier.padding(top = 5.dp).size(14.dp)) { drawRoundRect(lane.colour, cornerRadius = CornerRadius(4.dp.toPx())) }
+                            Canvas(Modifier.padding(top = 5.dp).size(14.dp)) { drawRoundRect(lane.colour, cornerRadius = CornerRadius.Zero) }
                             Figure(lane.name, duration(total), null, muted = Field.nightInk)
                         }
                     }
@@ -213,7 +213,7 @@ private fun NightChart(night: SleepSession, lanes: List<Lane>, gaps: List<Record
     Chart((rows * 48).dp, words, modifier, readings) {
         val rowHeight = size.height / rows
         val bar = 32.dp.toPx()
-        val radius = CornerRadius(4.dp.toPx())
+        val radius = CornerRadius.Zero
         fun x(ms: Long) = ((ms - night.startMs).toDouble() / night.inBedMs.coerceAtLeast(1) * size.width).toFloat()
         if (lanes.isEmpty()) drawRoundRect(Field.asleep, Offset(0f, (rowHeight - bar) / 2), Size(size.width, bar), radius)
         lanes.forEachIndexed { i, lane ->
@@ -232,8 +232,8 @@ private fun NightChart(night: SleepSession, lanes: List<Lane>, gaps: List<Record
             if (b <= a) return@forEach
             val at = Offset(x(a), 0f)
             val box = Size(x(b) - x(a), size.height)
-            drawRoundRect(Field.night, at, box, CornerRadius(8.dp.toPx()))
-            drawRoundRect(Color(0xFFB9BCF0), at, box, CornerRadius(8.dp.toPx()), style = edge)
+            drawRoundRect(Field.night, at, box, CornerRadius.Zero)
+            drawRoundRect(Color(0xFFB9BCF0), at, box, CornerRadius.Zero, style = edge)
         }
     }
 }

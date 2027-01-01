@@ -23,7 +23,7 @@
         android:includeFontPadding="false"
         android:maxLines="1"
         android:text="Recovery"
-        android:textColor="#2B0E12" />
+        android:textColor="#0A0A0A" />
     <TextView
         android:id="@+id/widget_recovery"
         android:layout_width="match_parent"
@@ -36,7 +36,7 @@
         android:includeFontPadding="false"
         android:maxLines="1"
         android:text="–"
-        android:textColor="#2B0E12" />
+        android:textColor="#0A0A0A" />
     <TextView
         android:id="@+id/widget_sleep"
         android:layout_width="match_parent"
@@ -49,7 +49,7 @@
         android:includeFontPadding="false"
         android:maxLines="1"
         android:text="Sleep –"
-        android:textColor="#2B0E12" />
+        android:textColor="#0A0A0A" />
     <TextView
         android:id="@+id/widget_strain"
         android:layout_width="match_parent"
@@ -62,7 +62,7 @@
         android:includeFontPadding="false"
         android:maxLines="1"
         android:text="Strain –"
-        android:textColor="#2B0E12" />
+        android:textColor="#0A0A0A" />
     <TextView
         android:id="@+id/widget_time"
         android:layout_width="match_parent"
@@ -76,5 +76,5 @@
         android:includeFontPadding="false"
         android:maxLines="1"
         android:text=""
-        android:textColor="#2B0E12" />
+        android:textColor="#0A0A0A" />
 </LinearLayout>

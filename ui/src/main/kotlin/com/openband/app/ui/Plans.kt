@@ -14,13 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -289,7 +287,7 @@ private fun HabitCalendar(habit: Habit, plans: Plans, today: LocalDate, onDay: (
                     val word = when (said) { true -> "yes"; false -> "no"; null -> "not answered" }
                     Surface(
                         { onDay(date) }, Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "${date.show("EEE d MMM")}, $word" }, enabled = date <= today,
-                        shape = RoundedCornerShape(16.dp), color = if (said == true) Field.heart else Color.Transparent, contentColor = if (said == true) Field.ink else if (date > today) palette.muted else palette.ink,
+                        shape = RectangleShape, color = if (said == true) Field.heart else Color.Transparent, contentColor = if (said == true) Field.ink else if (date > today) palette.muted else palette.ink,
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             // Not by colour alone: a no is crossed out.
@@ -346,7 +344,7 @@ internal fun ToggleRow(title: String, note: String?, on: Boolean, onChange: (Boo
             Text(title, style = Type.strong)
             if (note != null) Text(note, style = Type.small, color = palette.muted)
         }
-        Switch(on, null, colors = SwitchDefaults.colors(checkedTrackColor = palette.strong, checkedThumbColor = palette.onStrong, uncheckedTrackColor = palette.panel, uncheckedThumbColor = palette.muted, uncheckedBorderColor = palette.muted))
+        HardSwitch(on, palette.ink, palette.surface)
     }
 }
 

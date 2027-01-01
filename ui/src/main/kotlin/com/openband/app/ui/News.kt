@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -18,12 +17,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** Goes up with every release that has something to show, together with the list in OpenBandApp. */
-internal const val NEWS = 7
+internal const val NEWS = 8
 
 /** What the assistant started to send with each change, oldest first. The setup page says all of it. */
 internal val SENDS = listOf(
@@ -68,7 +68,7 @@ internal class ScreenMemory(context: Context) {
 internal fun NewsCard(items: List<NewsItem>, onClose: () -> Unit, modifier: Modifier = Modifier) {
     var open by rememberSaveable { mutableStateOf(false) }
     if (!open) {
-        Surface({ open = true }, modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = Field.effort, contentColor = Field.ink) {
+        Surface({ open = true }, modifier.fillMaxWidth(), shape = RectangleShape, color = Field.effort, contentColor = Field.ink) {
             Row(Modifier.padding(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (items.size == 1) "1 new thing" else "${items.size} new things", Modifier.weight(1f), style = Type.strong)
                 Text("Show", style = Type.strong)

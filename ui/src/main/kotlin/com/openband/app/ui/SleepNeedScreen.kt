@@ -5,12 +5,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -82,7 +82,7 @@ internal fun SleepNeedScreen(need: SleepNeed?, wake: Wake?, ownBase: Boolean, ca
             } else {
                 Text("To wake up at ${clock(wake.ms, zone)}, ${if (wake.byAlarm) "when your alarm goes off" else "your usual time"}.", Modifier.padding(top = 8.dp), color = palette.muted)
                 listOf(1.0 to "All you need", 0.85 to "Most of it", 0.7 to "Just getting by").forEach { (share, name) ->
-                    Surface(Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(16.dp), color = palette.panel, contentColor = palette.ink) {
+                    Surface(Modifier.fillMaxWidth().padding(top = 10.dp), shape = RectangleShape, border = edge(), color = palette.panel, contentColor = palette.ink) {
                         Row(Modifier.padding(16.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(name, style = Type.strong)

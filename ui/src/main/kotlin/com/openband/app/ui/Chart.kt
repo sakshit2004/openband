@@ -156,7 +156,7 @@ internal fun Chart(height: Dp, description: String, modifier: Modifier = Modifie
         val top = if (above > box.height + gap + 32.dp.toPx()) -box.height - gap else 0f
         val edge = 4.dp.toPx()
         val left = (at.x - box.width / 2).coerceIn(edge, (size.width - box.width - edge).coerceAtLeast(edge))
-        drawRoundRect(ink, Offset(left, top), box, CornerRadius(12.dp.toPx()))
+        drawRoundRect(ink, Offset(left, top), box, CornerRadius.Zero)
         drawText(value, topLeft = Offset(left + side, top + 6.dp.toPx()))
         drawText(time, topLeft = Offset(left + side, top + 6.dp.toPx() + value.size.height))
     }

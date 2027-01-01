@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -15,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -63,9 +63,9 @@ internal fun TodayScreen(
             Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = Gutter), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 GlyphButton(Glyph.PERSON, "About you", onProfile, Field.ink)
                 Text(day?.date?.show("EEE d MMM").orEmpty(), Modifier.weight(1f), style = Type.strong)
-                Surface(onLive, shape = RoundedCornerShape(24.dp), color = Field.ink, contentColor = Color.White) {
+                Surface(onLive, shape = RectangleShape, color = Field.ink, contentColor = Color.White) {
                     Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                        Heart(if (live?.bpm != null) Field.heart else Color(0xFF8D7276))
+                        Heart(if (live?.bpm != null) Field.heart else Color(0xFF8A8A8A))
                         Text(live?.bpm?.let { "$it bpm" } ?: "No signal", style = Type.strong)
                     }
                 }
@@ -93,7 +93,6 @@ internal fun TodayScreen(
         }
         if (news.isNotEmpty()) NewsCard(news, onCloseNews, Modifier.padding(start = Gutter, end = Gutter, top = 16.dp))
         actions?.running?.let { RunningRow(it, actions.now, actions.onOpen, actions.onFinishLate, Modifier.padding(start = Gutter, end = Gutter, top = 16.dp)) }
-        if (onAssistant != null) AskRow(onAssistant, Modifier.padding(start = Gutter, end = Gutter, top = 16.dp))
         val m = day?.metrics
         val night = day?.night
         val nights = history.count { it.sleep != null } + if (night != null) 1 else 0
@@ -120,7 +119,7 @@ internal fun TodayScreen(
         }
         Tiles(tiles, Modifier.padding(horizontal = Gutter))
         Pill("Choose tiles", Color.Transparent, palette.ink, onTiles, Modifier.padding(start = 8.dp, top = 4.dp))
-        Surface(onHealth, Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 12.dp), shape = RoundedCornerShape(20.dp), color = palette.panel, contentColor = palette.ink) {
+        Surface(onHealth, Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 12.dp), shape = RectangleShape, border = edge(), color = palette.panel, contentColor = palette.ink) {
             Column(Modifier.padding(18.dp)) {
                 Text("Health monitor", Modifier.semantics { heading() }, style = Type.card)
                 if (looksUnusual(readings)) Text("Last night looks different from usual", Modifier.padding(top = 4.dp), style = Type.strong)

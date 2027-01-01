@@ -109,6 +109,11 @@ class ScreensTest {
     private val slept = checkNotNull(correctedNight(demoToday, LocalTime.of(23, 0), LocalTime.of(7, 0), demoNow, demoZone))
     private val shots = listOf(
         Shot("today", "Silent wake alarm", "You slept 7h 12m and worked out.", "71", "73 bpm|68 bpm|67 bpm|69 bpm|66 bpm|70 bpm") { Demo() },
+        Shot("home-year", "You slept 7h 06m and worked out.", "60", "7h 06m", "10.0", "Wed 18 Mar") { Demo(Opening(Tab.AI), DemoDay.YEAR, profile = athlete, assistant = DemoAssistant(true, earlier = demoOldChat), insights = DemoInsights()) },
+        Shot("home-few", "Tell me everything.", "Needs your birth year", "How did I sleep this week?") { Demo(Opening(Tab.AI), DemoDay.FEW, profile = blank, assistant = DemoAssistant(true)) },
+        Shot("home-dark", "You slept 7h 06m and worked out.", dark = true) { Demo(Opening(Tab.AI), DemoDay.YEAR, profile = athlete, assistant = DemoAssistant(true, earlier = demoOldChat)) },
+        Shot("home-large", "60", fontScale = 1.5f) { Demo(Opening(Tab.AI), DemoDay.YEAR, profile = athlete, assistant = DemoAssistant(true, earlier = demoOldChat)) },
+        Shot("home-lost", "Lost the band at 17:35. Trying again.") { Demo(Opening(Tab.AI), state = BandState.Reconnecting(demoNow - 5 * MINUTE), assistant = DemoAssistant(true, earlier = demoChat)) },
         Shot("today-dark", "71", dark = true) { Demo() },
         Shot("today-large", "71", fontScale = 1.5f) { Demo() },
         Shot("today-patchy", "Part of last night is missing.", "0 of 7 nights|Not measured") { Demo(day = DemoDay.PATCHY_NIGHT) },
@@ -155,11 +160,11 @@ class ScreensTest {
         Shot("workout-edit", "Edit workout", "Delete workout") { Sheet { EditWorkoutSheet(null, demoNow - 5 * 60 * MINUTE, demoNow - 4 * 60 * MINUTE, demoNow, demoZone, {}, { _, _, _ -> }, {}) } },
         Shot("backup", "Last copy 12 days ago, 6 Mar 2026", "Save a copy") { Demo(Opening(page = Page.BACKUP), backups = DemoBackups(demoNow - 12 * 24 * 60 * MINUTE)) },
         Shot("backup-first", "No copy made yet", "Saving a copy", dark = true) { BandTheme { BackupScreen(null, "Saving a copy", restoreText(RestoreResult.NOT_A_BACKUP), null, demoNow, demoZone, {}, {}, {}, {}, {}) } },
-        Shot("today-insight", "How was your day?", "Worth knowing", "Only a hint", "Sleep 5h 50m, usually 7h 03m") { Demo(insights = DemoInsights()) },
+        Shot("today-insight", "Worth knowing", "Only a hint", "Sleep 5h 50m, usually 7h 03m") { Demo(insights = DemoInsights()) },
         Shot("insight", "Only a hint", "Based on", "Try going to bed a little earlier tonight.") { Sheet { InsightCard(demoInsight, Modifier.padding(20.dp)) } },
         Shot("today-year", "Sleep tonight", "8h 37m", "Stress today", "Going down", "Your week") { Demo(day = DemoDay.YEAR, profile = athlete) },
         Shot("today-few", "3 of 7 nights so far", "3 of 7 nights", "Add it", "See your usual range") { Demo(day = DemoDay.FEW, profile = blank) },
-        Shot("today-news", "30 new things", "Recovery", "Strain") { Demo(Opening(news = true)) },
+        Shot("today-news", "31 new things", "Recovery", "Strain") { Demo(Opening(news = true)) },
         Shot("tonight-one-night", "At least 8h 00m", "is what you need tonight. Sleep you still owe is not in here yet, because that takes two recorded nights in a row. Strain is not in here. It needs your birth year or highest heart rate.", "Needs two nights in a row", "Needs your birth year") { BandTheme { SleepNeedScreen(SleepNeed(480, null, null, 0), null, false, false, demoNow, demoZone, false, {}, {}, {}) } },
         Shot("health-tab-year", "Health monitor", "Stress through the day", "Over time") { Demo(Opening(Tab.HEALTH), DemoDay.YEAR, profile = athlete) },
         Shot("health-tab-few", "Usual range: 3 of 7 nights", "3 of 7 nights so far") { Demo(Opening(Tab.HEALTH), DemoDay.FEW, profile = blank) },
@@ -279,16 +284,16 @@ class ScreensTest {
         Shot("today-sixth-off", "71", absent = "Food") { Demo(foods = null, medicines = null, cycle = null, training = null) },
         Shot("today-fifth-off", "71", absent = "Export") { Demo(routes = null, links = null, export = null) },
         Shot("today-second-off", "71", absent = "Steps") { Demo(imports = null, lifts = null, steps = null) },
-        Shot("today-no-assistant", "71", absent = "AI") { Demo(assistant = null) },
-        Shot("chat-large", "Tell me about your day", fontScale = 1.5f) { Demo(Opening(Tab.AI)) },
+        Shot("today-no-assistant", "71", absent = "Tell the assistant") { Demo(assistant = null) },
+        Shot("chat-large", "Tell me everything.", fontScale = 1.5f) { Demo(Opening(Tab.AI)) },
         Shot("chat-no-voice", "Slept around 1, up at 9, tired", absent = "Talk or type") { Demo(Opening(Tab.AI), voice = null) },
-        Shot("chat-first", "Tell me about your day", "Turn on AI", "AI is off, all on this phone") { Demo(Opening(Tab.AI)) },
-        Shot("chat-first-on", "AI is on, through OpenRouter", absent = "Turn on AI", dark = true) { Demo(Opening(Tab.AI), assistant = DemoAssistant(true)) },
+        Shot("chat-first", "Tell me everything.", "Turn on AI") { Demo(Opening(Tab.AI)) },
+        Shot("chat-first-on", "Or ask.", absent = "Turn on AI", dark = true) { Demo(Opening(Tab.AI), assistant = DemoAssistant(true)) },
         Shot("chat-sends", "Got it", "Message 119") { Demo(Opening(Tab.AI, sendsRead = 0), assistant = DemoAssistant(true, earlier = demoChat)) },
         Shot("chat-sends-large", "Got it", fontScale = 1.5f, dark = true) { Demo(Opening(Tab.AI, sendsRead = 0), assistant = DemoAssistant(true)) },
         Shot("ai-setup-memory", "What it remembers about you", "\"I usually work evenings\"", "You said this on 9 Mar 2026") { Demo(Opening(page = Page.AI_SETUP), assistant = demoMemory()) },
         Shot("ai-setup-memory-off", "\"I usually work evenings\"", "AI is off.") { Demo(Opening(page = Page.AI_SETUP), assistant = demoMemory(false)) },
-        Shot("chat-sends-off", "AI is off, all on this phone", absent = "Got it") { Demo(Opening(Tab.AI, sendsRead = 0)) },
+        Shot("chat-sends-off", "Turn on AI", absent = "Got it") { Demo(Opening(Tab.AI, sendsRead = 0)) },
         Shot("ai-setup", "AI is off.", "Your OpenRouter key", "Turn on", absent = "What it remembers about you") { Demo(Opening(page = Page.AI_SETUP)) },
         Shot("ai-setup-on", "AI is on.", "Turn off", "Nothing yet. When you mention something lasting, like your routine or a goal, it is kept here.", absent = "Your OpenRouter key") { Demo(Opening(page = Page.AI_SETUP), assistant = DemoAssistant(true)) },
         Shot("profile-updates", "App updates", "Version 0.4.0 is ready") { Sheet { ProfileSheet(UserProfile(birthYear = 1990), 2026, true, {}, {}, {}, {}, "Version 0.4.0 is ready") } },
@@ -335,7 +340,8 @@ class ScreensTest {
             }
         }
         val folder = File("build/screens").apply { mkdirs() }
-        val failures = shots.flatMap { shot ->
+        val only = System.getenv("SHOTS")?.split(",")
+        val failures = shots.filter { only == null || it.name in only }.flatMap { shot ->
             current = shot
             val view = activity.window.decorView
             settle { words(view).let { words -> shot.expect.all { wanted -> wanted.split("|").any { it in words } } } }
@@ -345,6 +351,16 @@ class ScreensTest {
             val words = words(view)
             assertTrue("${shot.name} shows ${shot.absent}", shot.absent == null || shot.absent !in words)
             shot.expect.filter { wanted -> wanted.split("|").none { it in words } }.map { "${shot.name} lacks \"$it\", has $words" }
+        }
+        if (only != null) {
+            current = Shot("index") { logs(Opening(Tab.AI, sheet = Sheet.ADD)) }
+            settle()
+            val sheet = window(MORE)
+            shoot(sheet, "index")
+            scrollers(sheet).maxBy { it.size.height }.config[SemanticsActions.ScrollBy].action!!(0f, 1400f)
+            shoot(sheet, "index-2")
+            assertTrue(failures.joinToString("\n"), failures.isEmpty())
+            return
         }
         tapThroughAlarm(activity) { current = it }
         tapUpdates(activity) { current = it }
@@ -430,6 +446,13 @@ class ScreensTest {
     }
 
     /** The window that shows [label], which is not the activity's own for a sheet or a dialog. */
+    /** Opens a page from the "+". */
+    private fun menu(view: View, label: String) {
+        tap(view, MORE)
+        settle()
+        tap(window(MORE), label)
+    }
+
     private fun window(label: String): View {
         fun find() = WindowInspector.getGlobalWindowViews().lastOrNull { label in words(it) }
         settle { find() != null }
@@ -685,14 +708,14 @@ class ScreensTest {
         val view = activity.window.decorView
         follow(view) { "Answer 120" in words(view) }
         shoot(activity, "chat-history")
-        assertTrue("Answer 120" in words(view) && "Today" in words(view))
+        assertTrue("Answer 120" in words(view))
         repeat(12) {
             scrollers(view).first().config[SemanticsActions.ScrollBy].action!!(0f, 100_000f)
             follow(view)
         }
         shoot(activity, "chat-oldest")
         assertTrue("${words(view)}", "Message 1" in words(view))
-        tap(view, "AI setup")
+        menu(view, "AI setup")
         follow(view) { "Clear chat" in words(view) }
         tap(view, "Clear chat")
         follow(view)
@@ -770,7 +793,7 @@ class ScreensTest {
         tap(view, "Sleep")
         follow(view)
         assertEquals(VoiceState.Off, voice.state.value)
-        tap(view, "AI")
+        tap(view, "Tell the assistant")
         follow(view) { "half a sentence" in typed(view) }
         assertTrue("half a sentence" in typed(view))
         tap(view, "Send")
@@ -854,7 +877,7 @@ class ScreensTest {
         voice.said = "and one more thing"
         tap(view, "Sleep")
         follow(view)
-        tap(view, "AI")
+        tap(view, "Tell the assistant")
         follow(view) { "and one more thing" in typed(view) }
         assertTrue("and one more thing" in typed(view))
         voice.state.value = VoiceState.Writing
@@ -895,7 +918,7 @@ class ScreensTest {
         shoot(activity, "chat-waiting")
         assertTrue("Working on it" in words(view))
         // This delay runs in real time.
-        repeat(2) { settle { "Working on it" !in words(view) } }
+        repeat(6) { settle { "Working on it" !in words(view) } }
         shoot(activity, "chat-waiting")
         assertTrue("Still working on it. Long messages can take half a minute." in words(view))
         assistant.answer()
@@ -933,8 +956,8 @@ class ScreensTest {
     private fun tapAdd(activity: ComponentActivity, show: (Shot) -> Unit) {
         show(Shot("plus") { Demo() })
         follow(activity.window.decorView) { "What's new" !in words(activity.window.decorView) && "71" in words(activity.window.decorView) }
-        tap(activity, "Add or start")
-        val menu = window("Add or start")
+        tap(activity, MORE)
+        val menu = window(MORE)
         settle()
         assertTrue("${words(menu)}", listOf("Start a workout", "Correct last night", "Breathing").all { it in words(menu) })
         shoot(menu, "add-menu")
@@ -947,8 +970,8 @@ class ScreensTest {
         val view = activity.window.decorView
         val app: @Composable () -> Unit = { OpenBandApp(DemoBand(BandState.Connected("Demo", 64, true)), DemoStore(), DemoEngine(), {}, {}, null, { true }, {}, null, {}, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, {}, null, null, null, null, null, null, null, null, Opening(), demoZone, { demoNow }) }
         show(Shot("news", content = app))
-        settle { "13 new things" in words(view) }
-        tap(view, "13 new things")
+        settle { "14 new things" in words(view) }
+        tap(view, "14 new things")
         settle { "What's new" in words(view) }
         assertTrue("Got it" in words(view))
         shoot(activity, "news-open")
@@ -982,7 +1005,7 @@ class ScreensTest {
         follow(view) { "Got it" !in words(view) }
         show(Shot("sends again", content = app(before)))
         follow(view) { "Assistant" in words(view) }
-        assertTrue("${words(view)}", "AI is on, through OpenRouter" in words(view) && "Got it" !in words(view))
+        assertTrue("${words(view)}", "Recovery" in words(view) && "Got it" !in words(view))
 
         saved.edit().remove("sends").commit()
         val later = DemoAssistant()
@@ -993,8 +1016,8 @@ class ScreensTest {
         tap(view, "Turn on")
         follow(view) { "AI is on." in words(view) }
         tap(view, "Back")
-        follow(view) { "AI is on, through OpenRouter" in words(view) }
-        assertTrue("${words(view)}", "AI is on, through OpenRouter" in words(view) && "Got it" !in words(view))
+        follow(view) { "Recovery" in words(view) }
+        assertTrue("${words(view)}", "Recovery" in words(view) && "Got it" !in words(view))
     }
 
     /** A habit from the first tap to a goal for it, and a rest that pauses it. */
@@ -1147,7 +1170,7 @@ class ScreensTest {
         shoot(activity, "timeline-imported")
         tap(view, "Back")
         follow(view) { "Nap, from Whoop" in words(view) }
-        tap(view, "Strain")
+        menu(view, "Strain")
         follow(view)
         assertTrue("Another tab goes back to today", "From Whoop" !in words(view))
 
@@ -1176,7 +1199,7 @@ class ScreensTest {
         val lifts = DemoStrength()
         show(Shot("lift") { Demo(log = log, lifts = lifts) })
         follow(view) { "71" in words(view) }
-        tap(view, "Add or start")
+        tap(view, MORE)
         tap(window("Log a lift"), "Log a lift")
         follow(view) { "No sets yet" in words(view) }
         assertEquals(STRENGTH, log.all.value.single().type)
@@ -1382,7 +1405,7 @@ class ScreensTest {
         val foods = DemoFood()
         show(Shot("add food") { Demo(Opening(sheet = Sheet.ADD), DemoDay.YEAR, foods = foods) })
         settle()
-        tap(window("Add or start"), "Food")
+        tap(window(MORE), "Add food")
         settle()
         type(window("What did you have?"), "Rice and beans")
         settle()
