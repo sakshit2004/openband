@@ -4,6 +4,7 @@ import com.openband.app.metrics.Synthetic.at
 import com.openband.app.metrics.Synthetic.date
 import com.openband.app.metrics.Synthetic.without
 import com.openband.app.metrics.Synthetic.zone
+import com.openband.app.model.DailyMetrics
 import com.openband.app.model.DayInput
 import com.openband.app.model.Measurement
 import com.openband.app.model.MeasurementKind
@@ -157,5 +158,83 @@ class PhoneSleepTest {
         assertNull(d.sleepScore)
         assertNull(d.hrvMs)
         assertNull(d.recovery)
+    }
+
+    // A hole in the recording
+
+    private val bed = at(date.minusDays(1), 22, 50)
+    private val untouched = listOf(phone(evening, true), phone(bed, false), phone(at(date, 7, 5), true), phone(at(date, 8), false))
+
+    private fun withHole(from: Long, minutes: Int, signals: List<Measurement> = untouched) =
+        HeartMetricsEngine().daily(input.copy(samples = input.samples.without(from, from + minutes * MINUTE), signals = signals))
+
+    @Test fun `a hole in a calm night is unknown and doesn't cut it`() {
+        for (minutes in listOf(50, 90, 170)) for (from in listOf(at(date, 0), at(date, 2), at(date, 3, 30))) {
+            val d = withHole(from, minutes)
+            val sleep = d.sleep!!
+            assertTime(at(date.minusDays(1), 23), sleep.startMs)
+            assertTime(at(date, 7), sleep.endMs)
+            assertEquals(minutes.toDouble(), (sleep.inBedMs - sleep.asleepMs!!) / 60_000.0, 2.0)
+            assertTrue(sleep.stages.none { it.startMs < from + (minutes - 1) * MINUTE && it.endMs > from + MINUTE }, "$sleep")
+            assertNotNull(d.recovery)
+        }
+    }
+
+    @Test fun `a hole in the first night, without a usual heart rate, is unknown too`() {
+        val s = input.samples.without(at(date, 2), at(date, 3, 30))
+        val sleep = HeartMetricsEngine().daily(input.copy(samples = s, history = emptyList(), signals = untouched)).sleep!!
+        assertTime(at(date.minusDays(1), 23), sleep.startMs)
+        assertTime(at(date, 7), sleep.endMs)
+    }
+
+    @Test fun `a short hole changes nothing`() {
+        val sleep = withHole(at(date, 2), 30).sleep!!
+        assertEquals(sleep.inBedMs, sleep.stages.sumOf { it.durationMs })
+        assertTime(at(date.minusDays(1), 23), sleep.startMs)
+    }
+
+    @Test fun `a hole without phone data still cuts the night as before`() {
+        val late = listOf(phone(at(date, 1), false), phone(at(date, 7, 5), true))
+        for (signals in listOf(emptyList(), late)) assertTime(at(date, 3, 30), withHole(at(date, 2), 90, signals).sleep!!.startMs)
+    }
+
+    @Test fun `sides are not joined when the person was up or the phone may have been in use`() {
+        val from = at(date, 2)
+        val inUse = untouched.take(2) + listOf(phone(from - 2 * MINUTE, true), phone(from + 90 * MINUTE, false)) + untouched.drop(2)
+        assertTime(at(date, 3, 30), withHole(from, 90, inUse).sleep!!.startMs)
+        val longUse = untouched.take(2) + listOf(phone(from + 10 * MINUTE, true), phone(from + 80 * MINUTE, false)) + untouched.drop(2)
+        assertTime(at(date, 3, 30), withHole(from, 90, longUse).sleep!!.startMs)
+        val up = (input.samples.without(from - 30 * MINUTE, from + 90 * MINUTE) + Synthetic.rate(from - 30 * MINUTE, from, 80)).sortedBy { it.timeMs }
+        assertTime(at(date, 3, 30), HeartMetricsEngine().daily(input.copy(samples = up, signals = untouched)).sleep!!.startMs)
+        assertTime(at(date, 5, 10), withHole(at(date, 1), 250).sleep?.startMs ?: at(date, 5, 10))
+    }
+
+    @Test fun `charging the band before bed doesn't join the evening to the night`() {
+        val eve = date.minusDays(1)
+        val s = Synthetic.rate(at(eve, 18), at(eve, 20), 78) + Synthetic.rate(at(eve, 20), at(eve, 22), 60) +
+            input.samples.filter { it.timeMs >= at(eve, 23) }
+        val signals = listOf(phone(evening, false), phone(at(eve, 22, 40), true), phone(at(eve, 22, 55), false))
+        assertTime(at(eve, 23), HeartMetricsEngine().daily(input.copy(samples = s, signals = signals)).sleep!!.startMs)
+    }
+
+    @Test fun `a quiet morning after a hole is not part of the night`() {
+        val s = input.samples.filter { it.timeMs < at(date, 7) } + Synthetic.rate(at(date, 8, 30), at(date, 11), 69) + Synthetic.rate(at(date, 11), at(date, 20), 78)
+        val d = HeartMetricsEngine().daily(input.copy(samples = s, signals = listOf(phone(evening, true), phone(bed, false))))
+        assertTime(at(date, 7), d.sleep!!.endMs)
+    }
+
+    @Test fun `an evening before a hole is not part of the night`() {
+        val eve = date.minusDays(1)
+        val s = Synthetic.rate(at(eve, 18), at(eve, 21), 64) + input.samples.filter { it.timeMs >= at(eve, 23) }
+        val d = HeartMetricsEngine().daily(input.copy(samples = s, signals = listOf(phone(evening - h, false))))
+        assertTime(at(eve, 23), d.sleep!!.startMs)
+    }
+
+    @Test fun `sleep need doesn't take a hole for lost sleep`() {
+        val whole = HeartMetricsEngine().daily(input.copy(signals = untouched))
+        val before = whole.copy(date = date.minusDays(1))
+        fun need(last: DailyMetrics) = HeartMetricsEngine().sleepNeed(listOf(before, last), date, UserProfile(), zone)
+        assertNotNull(need(whole).debtMin)
+        assertNull(need(withHole(at(date, 2), 90)).debtMin)
     }
 }

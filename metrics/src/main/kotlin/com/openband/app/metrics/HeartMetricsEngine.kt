@@ -63,9 +63,9 @@ class HeartMetricsEngine(calibration: Calibration = Calibration()) : MetricsEngi
 
     /**
      * 2: sleep found with two limits, phone use and corrections. 3: naps, breathing, zones, logged workouts.
-     * 4: the phone's state from before the evening can cover a night.
+     * 4: the phone's state from before the evening can cover a night. 5: a hole in the recording no longer cuts such a night.
      */
-    override val version: Int get() = 4
+    override val version: Int get() = 5
 
     override fun daily(
         date: LocalDate,
@@ -255,9 +255,12 @@ class HeartMetricsEngine(calibration: Calibration = Calibration()) : MetricsEngi
         val calm = CalmSleep.detect(samples, usualResting)
         if (phoneSince == null) return calm
         val isNight = { ms: Long -> Instant.ofEpochMilli(ms).atZone(zone).hour < 6 }
+        // A lost connection in the night would otherwise leave only its longer side.
+        sleepModel.detect(samples, usualResting, phone, acrossHoles = true, isNight)
+            ?.takeIf { it.unknown.isNotEmpty() && phoneSince <= it.startMs + RECORDING_START_MS }?.let { return it }
         val began = (calm ?: sleepModel.detect(samples, usualResting, isNight = isNight) ?: return null).startMs
         // The phone's state is stored when recording starts, which can be moments after the first heart rate.
-        return if (phoneSince <= began + RECORDING_START_MS) sleepModel.detect(samples, usualResting, phone, isNight) else calm
+        return if (phoneSince <= began + RECORDING_START_MS) sleepModel.detect(samples, usualResting, phone, isNight = isNight) else calm
     }
 
     private fun usualResting(past: List<DailyMetrics>): Double? =
@@ -283,9 +286,10 @@ class HeartMetricsEngine(calibration: Calibration = Calibration()) : MetricsEngi
         if (!staged) return SleepSession(startMs, endMs, confidence = confidence)
         val stages = ArrayList<StageSpan>()
         var at = startMs
-        for (a in awake) {
+        // Unknown time gets no stage.
+        for (a in (awake + unknown).sortedBy { it.startMs }) {
             if (a.startMs > at) stages += StageSpan(at, a.startMs, SleepStage.ASLEEP)
-            stages += StageSpan(a.startMs, a.endMs, SleepStage.AWAKE)
+            if (a !in unknown) stages += StageSpan(a.startMs, a.endMs, SleepStage.AWAKE)
             at = a.endMs
         }
         if (endMs > at) stages += StageSpan(at, endMs, SleepStage.ASLEEP)
