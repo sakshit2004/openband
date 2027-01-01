@@ -54,6 +54,10 @@ internal class ScreenMemory(context: Context) {
         if (!saved.contains("marks from")) saved.edit().putLong("marks from", now).apply()
         return saved.getLong("marks from", now)
     }
+    /** Whether a voice message is recorded and sent to be written down. null until the person was asked. */
+    var record: Boolean?
+        get() = if (saved.contains("record voice")) saved.getBoolean("record voice", false) else null
+        set(value) = saved.edit().run { if (value == null) remove("record voice") else putBoolean("record voice", value) }.apply()
     var unit: WeightUnit
         get() = if (saved.getString("weight", null) == WeightUnit.LB.word) WeightUnit.LB else WeightUnit.KG
         set(value) = saved.edit().putString("weight", value.word).apply()

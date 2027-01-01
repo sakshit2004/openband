@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.LocalActivity
@@ -92,6 +93,7 @@ import com.openband.app.model.VoiceProblem
 import com.openband.app.model.VoiceState
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -119,6 +121,8 @@ private const val PAGE = 50
 internal class Composer(text: String = "", online: Boolean = false) {
     var text by mutableStateOf(text)
     var online by mutableStateOf(online)
+    /** A whole recording is with [VoiceInput], so a problem can be tried again. */
+    var recorded by mutableStateOf(false)
 
     companion object {
         val Saver = listSaver<Composer, Any>({ listOf(it.text, it.online) }, { Composer(it[0] as String, it[1] as Boolean) })
@@ -132,7 +136,7 @@ internal class Composer(text: String = "", online: Boolean = false) {
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalCoroutinesApi::class)
 @Composable
-internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Composer, scope: CoroutineScope, now: () -> Long, zone: ZoneId, unit: WeightUnit, /** The next thing it began to send that the person has not read about, one at a time so that none is overlooked. */ newSends: String?, onSendsRead: () -> Unit, onSetup: () -> Unit) {
+internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Composer, scope: CoroutineScope, now: () -> Long, zone: ZoneId, unit: WeightUnit, /** Whether voice messages are recorded, null until asked. */ record: Boolean?, onRecord: (Boolean) -> Unit, /** The next thing it began to send that the person has not read about, one at a time so that none is overlooked. */ newSends: String?, onSendsRead: () -> Unit, onSetup: () -> Unit) {
     val palette = LocalPalette.current
     val enabled by assistant.enabled.collectAsStateWithLifecycle()
     val answering by assistant.answering.collectAsStateWithLifecycle()
@@ -212,7 +216,7 @@ internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Comp
                     }
                 }
             }
-            ComposerBar(composer, voice, scope, answering, assistant)
+            ComposerBar(composer, voice, scope, answering, assistant, enabled, record, onRecord)
         }
     }
 }
@@ -224,9 +228,16 @@ private fun Said(text: String, modifier: Modifier) {
     }
 }
 
+/** What agreeing to a recording means, also on the setup page. */
+private const val RECORDING = "Your recording goes to OpenRouter and a transcription provider that promises not to keep it."
+
+/** Problems that a second try with the same recording can get past. */
+private val retried = setOf(VoiceProblem.OFFLINE, VoiceProblem.FAILED)
+
 /** Typing, or talking. With nothing typed, the main button is the microphone. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ComposerBar(composer: Composer, voice: VoiceInput?, scope: CoroutineScope, answering: Boolean, assistant: Assistant) {
+private fun ComposerBar(composer: Composer, voice: VoiceInput?, scope: CoroutineScope, answering: Boolean, assistant: Assistant, enabled: Boolean, record: Boolean?, onRecord: (Boolean) -> Unit) {
     val palette = LocalPalette.current
     val activity = LocalActivity.current
     val context = LocalContext.current
@@ -234,10 +245,38 @@ private fun ComposerBar(composer: Composer, voice: VoiceInput?, scope: Coroutine
     var trouble by rememberSaveable { mutableStateOf<VoiceProblem?>(null) }
     var finishing by remember { mutableStateOf(false) }
 
+    var asking by rememberSaveable { mutableStateOf(false) }
+    /** The yes was just given, so listening starts as soon as it has arrived here. */
+    var agreed by remember { mutableStateOf(false) }
+    val recording = enabled && record == true
+
     fun start() {
         trouble = null
-        voice?.start(composer.online)
+        asking = false
+        composer.recorded = recording
+        voice?.start(composer.online, recording)
     }
+    /** What was said goes to the assistant, or in the text field while that is busy. */
+    fun deliver(send: Boolean = true, words: suspend () -> String?) {
+        finishing = true
+        scope.launch {
+            try {
+                val said = words()?.trim().orEmpty()
+                if (said.isEmpty()) {
+                    // The same problem twice in a row is no change of state, so it is read here too.
+                    val problem = voice?.state?.value as? VoiceState.Problem
+                    if (problem != null) trouble = problem.why
+                    else if (composer.recorded) { composer.recorded = false; trouble = VoiceProblem.NOTHING_HEARD }
+                    return@launch
+                }
+                composer.recorded = false
+                val message = joined(composer.text, said)
+                // The assistant takes one message at a time, and nothing said may be lost.
+                if (!send || assistant.answering.value) composer.text = message else { assistant.send(message); composer.text = "" }
+            } finally { finishing = false }
+        }
+    }
+    LaunchedEffect(agreed, record) { if (agreed && record != null) { agreed = false; start() } }
     val askForMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (allowed) start() else trouble = VoiceProblem.NO_PERMISSION
     }
@@ -247,7 +286,10 @@ private fun ComposerBar(composer: Composer, voice: VoiceInput?, scope: Coroutine
         LaunchedEffect(heard) {
             val problem = heard as? VoiceState.Problem ?: return@LaunchedEffect
             composer.text = joined(composer.text, problem.text)
-            voice.cancel()
+            // The words made it, so there is nothing to try again.
+            if (problem.text.isNotBlank()) composer.recorded = false
+            // A recording is kept until it was written down or the person gives it up.
+            if (!composer.recorded || problem.why !in retried) voice.cancel()
             if (problem.why == VoiceProblem.NO_PERMISSION && mayAsk) {
                 mayAsk = false
                 askForMicrophone.launch(Manifest.permission.RECORD_AUDIO)
@@ -256,36 +298,38 @@ private fun ComposerBar(composer: Composer, voice: VoiceInput?, scope: Coroutine
             }
         }
         /** Stops listening when nobody can see it, and keeps the words. Folding the phone does not count. */
-        val leave = {
+        val leave = { appLeft: Boolean ->
             val state = voice.state.value
             if (activity?.isChangingConfigurations != true && (state is VoiceState.Listening || state is VoiceState.Preparing) && !finishing) {
-                if (state is VoiceState.Listening) composer.text = joined(composer.text, state.text)
-                voice.cancel()
+                if (state is VoiceState.Listening && composer.recorded && state.text.isBlank()) {
+                    // When the app is left, a recording ends by itself and its words come back with the state.
+                    if (!appLeft) deliver(send = false) { voice.finish() }
+                } else {
+                    if (state is VoiceState.Listening) composer.text = joined(composer.text, state.text)
+                    voice.cancel()
+                }
             }
         }
-        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { leave() }
-        DisposableEffect(voice) { onDispose { leave() } }
+        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { leave(true) }
+        DisposableEffect(voice) { onDispose { leave(false) } }
     }
 
-    if (heard is VoiceState.Listening || heard is VoiceState.Preparing || finishing) {
-        VoicePanel(heard, finishing, onCancel = { voice?.cancel() }) {
-            finishing = true
-            scope.launch {
-                try {
-                    val said = voice?.finish()?.trim().orEmpty()
-                    // The assistant takes one message at a time, and nothing said may be lost.
-                    if (said.isEmpty()) return@launch
-                    val message = joined(composer.text, said)
-                    if (assistant.answering.value) composer.text = message else { assistant.send(message); composer.text = "" }
-                } finally { finishing = false }
-            }
-        }
+    if (heard is VoiceState.Listening || heard is VoiceState.Preparing || heard is VoiceState.Writing || finishing) {
+        VoicePanel(heard, finishing, composer.recorded, onCancel = { voice?.cancel() }) { deliver { voice?.finish() } }
         return
     }
     Column {
+        if (asking) Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp)) {
+            Text("Catch everything you say?", Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite }, style = Type.strong)
+            Text("$RECORDING It is never stored on this phone.", Modifier.padding(top = 4.dp))
+            FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+                Pill("Yes, record it", palette.strong, palette.onStrong, { onRecord(true); asking = false; agreed = true })
+                Pill("Use the phone's own recognition", palette.panel, palette.ink, { onRecord(false); asking = false; agreed = true })
+            }
+        }
         trouble?.let { why ->
             Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp)) {
-                Text(voiceText(why), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Text(voiceText(why) + if (composer.recorded && why in retried) " What you said is still here." else "", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
                     when (why) {
                         VoiceProblem.ONLINE_ONLY -> {
@@ -299,7 +343,10 @@ private fun ComposerBar(composer: Composer, voice: VoiceInput?, scope: Coroutine
                             else Pill("Open settings", palette.strong, palette.onStrong, { context.openAppSettings() })
                             Pill("I'll type", palette.panel, palette.ink, { trouble = null })
                         }
-                        else -> Pill("OK", palette.panel, palette.ink, { trouble = null })
+                        else -> if (composer.recorded && why in retried) {
+                            Pill("Try again", palette.strong, palette.onStrong, { trouble = null; deliver { voice?.again() } })
+                            Pill("Delete the recording", palette.panel, palette.ink, { trouble = null; composer.recorded = false; voice?.cancel() })
+                        } else Pill("OK", palette.panel, palette.ink, { trouble = null })
                     }
                 }
             }
@@ -310,7 +357,7 @@ private fun ComposerBar(composer: Composer, voice: VoiceInput?, scope: Coroutine
                 shape = RoundedCornerShape(28.dp), keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
             if (voice != null && composer.text.isBlank()) {
-                GlyphButton(Glyph.MIC, "Talk to the assistant", { mayAsk = true; start() }, palette.onStrong, background = palette.strong, size = 60.dp)
+                GlyphButton(Glyph.MIC, "Talk to the assistant", { mayAsk = true; if (enabled && record == null) { trouble = null; asking = true } else start() }, palette.onStrong, background = palette.strong, size = 60.dp)
             } else {
                 val ready = composer.text.isNotBlank() && !answering
                 GlyphButton(Glyph.SEND, "Send", { assistant.send(composer.text.trim()); composer.text = "" }, if (ready) palette.onStrong else palette.muted, Modifier.padding(bottom = 2.dp), if (ready) palette.strong else palette.panel, 52.dp, ready)
@@ -329,7 +376,7 @@ private fun Context.openAppSettings() {
 
 /** Pauses do not end it. The person sees their words, sees that the phone hears them, and stops it themselves. */
 @Composable
-private fun VoicePanel(state: VoiceState, finishing: Boolean, onCancel: () -> Unit, onFinish: () -> Unit) {
+private fun VoicePanel(state: VoiceState, finishing: Boolean, /** The words come only at the end. */ recorded: Boolean, onCancel: () -> Unit, onFinish: () -> Unit) {
     val view = LocalView.current
     DisposableEffect(view) {
         view.keepScreenOn = true
@@ -338,6 +385,13 @@ private fun VoicePanel(state: VoiceState, finishing: Boolean, onCancel: () -> Un
     // The last words stay on screen while they are being finished.
     var words by remember { mutableStateOf("") }
     val levels = remember { mutableStateListOf<Float>() }
+    var seconds by remember { mutableIntStateOf(0) }
+    val running = state is VoiceState.Listening && recorded && !finishing
+    LaunchedEffect(running) {
+        if (!running) return@LaunchedEffect
+        val from = SystemClock.elapsedRealtime()
+        while (true) { seconds = ((SystemClock.elapsedRealtime() - from) / 1000).toInt(); delay(250) }
+    }
     LaunchedEffect(state) {
         if (state !is VoiceState.Listening) return@LaunchedEffect
         words = state.text
@@ -349,16 +403,18 @@ private fun VoicePanel(state: VoiceState, finishing: Boolean, onCancel: () -> Un
             val scroll = rememberScrollState()
             LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
             val line = when {
+                state is VoiceState.Writing || finishing && recorded -> "Writing it down"
                 finishing && words.isEmpty() -> "One moment"
                 state is VoiceState.Preparing -> state.percent?.let { "Getting speech ready for the first time, $it%. Wait before you talk." } ?: "Getting ready. Wait before you talk."
+                recorded && words.isEmpty() -> "Listening, ${seconds / 60}:${"%02d".format(Locale.ROOT, seconds % 60)}. Take your time, pauses are fine."
                 words.isEmpty() -> "Listening. Take your time, pauses are fine."
                 else -> words
             }
             Text(line, Modifier.heightIn(min = 52.dp, max = 180.dp).verticalScroll(scroll), style = Type.lead)
-            if (state !is VoiceState.Preparing) Loudness(levels, Modifier.padding(top = 12.dp))
+            if (state !is VoiceState.Preparing && state !is VoiceState.Writing) Loudness(levels, Modifier.padding(top = 12.dp))
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 if (!finishing) Pill("Cancel", Color.Transparent, Field.talkInk, onCancel)
-                if (state !is VoiceState.Preparing) WideButton(if (finishing) "Sending" else "Stop and send", onFinish, Field.talkInk, Field.talk, Modifier.weight(1f), enabled = !finishing)
+                if (state !is VoiceState.Preparing && state !is VoiceState.Writing) WideButton(if (finishing) "Sending" else "Stop and send", onFinish, Field.talkInk, Field.talk, Modifier.weight(1f), enabled = !finishing)
             }
         }
     }
@@ -413,6 +469,9 @@ private fun Welcome(enabled: Boolean, canTalk: Boolean, onAsk: (String) -> Unit,
 @Composable
 private fun ReplyBlock(reply: AssistantReply, state: DraftState, last: Boolean, busy: Boolean, failed: String?, nowMs: Long, zone: ZoneId, unit: WeightUnit, enabled: Boolean, onChoose: (String) -> Unit, onLeaveOut: (Draft) -> Unit, onSave: () -> Unit, onUndo: () -> Unit, onSetup: () -> Unit) {
     val palette = LocalPalette.current
+    // Most replies store their entries a moment after they arrive, and the way to do it by hand must not flash up.
+    var settled by remember(state) { mutableStateOf(!last || state == DraftState.SAVED) }
+    LaunchedEffect(state) { delay(600); settled = true }
     Column(Modifier.fillMaxWidth()) {
         Text(reply.text, if (last) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier, style = Type.lead)
         if (reply.evidence.isNotEmpty()) Evidence(reply.evidence, Modifier.padding(top = 10.dp))
@@ -423,12 +482,12 @@ private fun ReplyBlock(reply: AssistantReply, state: DraftState, last: Boolean, 
                 reply.choices.forEach { Pill(it, Field.talk, Field.talkInk, { onChoose(it) }) }
             }
         }
-        if (state == DraftState.ASKING && reply.drafts.isNotEmpty()) Text("Understood so far", Modifier.padding(top = 16.dp), style = Type.strong)
+        if (state == DraftState.ASKING && settled && reply.drafts.isNotEmpty()) Text("Understood so far", Modifier.padding(top = 16.dp), style = Type.strong)
         if (state == DraftState.ASKING || state == DraftState.OFFERED || state == DraftState.SAVED) {
             reply.drafts.forEach { DraftCard(draftText(it, nowMs, zone, unit), if (state == DraftState.SAVED) "Remove" else "Leave out", if (state != DraftState.ASKING && !busy) ({ onLeaveOut(it) }) else null) }
         }
         when (state) {
-            DraftState.OFFERED -> if (reply.drafts.isNotEmpty()) WideButton(if (reply.drafts.size == 1) "Save" else "Save all ${reply.drafts.size}", onSave, palette.strong, palette.onStrong, Modifier.padding(top = 12.dp), enabled = !busy)
+            DraftState.OFFERED -> if (settled && reply.drafts.isNotEmpty()) WideButton(if (reply.drafts.size == 1) "Save" else "Save all ${reply.drafts.size}", onSave, palette.strong, palette.onStrong, Modifier.padding(top = 12.dp), enabled = !busy)
             DraftState.SAVED -> Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Saved", style = Type.strong)
@@ -501,7 +560,7 @@ private fun SendsCard(text: String, onRead: () -> Unit, onSetup: () -> Unit) {
 }
 
 @Composable
-internal fun AiSetupScreen(assistant: Assistant, enabled: Boolean, zone: ZoneId, /** This page said what is sent before the person turned it on. */ onTurnedOn: () -> Unit, onBack: () -> Unit) {
+internal fun AiSetupScreen(assistant: Assistant, enabled: Boolean, zone: ZoneId, record: Boolean, /** null without voice. */ onRecord: ((Boolean) -> Unit)?, /** This page said what is sent before the person turned it on. */ onTurnedOn: () -> Unit, onBack: () -> Unit) {
     val palette = LocalPalette.current
     val links = LocalUriHandler.current
     val scope = rememberCoroutineScope()
@@ -543,7 +602,7 @@ internal fun AiSetupScreen(assistant: Assistant, enabled: Boolean, zone: ZoneId,
             Column(Modifier.navigationBarsPadding().padding(start = Gutter, end = Gutter, top = 24.dp, bottom = 32.dp)) {
                 SectionTitle("What leaves this phone")
                 Text(
-                    "When the assistant is on, what you write or say to it goes to OpenRouter and the AI provider it picks. Up to 12 of the latest messages of this chat go with it, and the results and journal entries that fit, such as your average heart rate around a time you mention. What it remembers about you goes with every message. With every message also go last night's sleep, recovery, heart rate figures, strain, stress and workouts of today, and what you logged today, including food and water. So do the names of the habits you keep an eye on, and whether you are taking a break. Your goals, habit answers and weight go only when they fit. Only providers that don't keep your messages are used. Your heart rate recordings, routes, medicine and cycle log never go. Speech is turned into text on this phone, and the sound is not kept. If your phone can only do that online, the app asks first.",
+                    "When the assistant is on, what you write or say to it goes to OpenRouter and the AI provider it picks. Up to 12 of the latest messages of this chat go with it, and the results and journal entries that fit, such as your average heart rate around a time you mention. What it remembers about you goes with every message. With every message also go last night's sleep, recovery, heart rate figures, strain, stress and workouts of today, and what you logged today, including food and water. So do the names of the habits you keep an eye on, and whether you are taking a break. Your goals, habit answers and weight go only when they fit. Only providers that don't keep your messages are used. Your heart rate recordings, routes, medicine and cycle log never go. Speech is turned into text on this phone, and the sound is not kept. If your phone can only do that online, the app asks first. Only if you agree to have voice messages recorded does the sound itself go out, to OpenRouter and a transcription provider that promises not to keep it.",
                     Modifier.padding(top = 8.dp),
                 )
                 Text("OpenRouter may charge your account for messages.", Modifier.padding(top = 8.dp), color = palette.muted)
@@ -574,6 +633,10 @@ internal fun AiSetupScreen(assistant: Assistant, enabled: Boolean, zone: ZoneId,
                         },
                         if (ready) palette.strong else palette.panel, if (ready) palette.onStrong else palette.muted, Modifier.padding(top = 12.dp), enabled = ready,
                     )
+                }
+                if (enabled && onRecord != null) {
+                    SectionTitle("Your voice", Modifier.padding(top = 32.dp))
+                    ToggleRow("Record voice messages", "Catches everything you say. $RECORDING It is never stored on this phone. Off, this phone turns speech into text and can miss parts.", record, onRecord)
                 }
                 message?.let { Text(it, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = Type.strong) }
                 if (enabled || remembered.isNotEmpty()) {

@@ -339,8 +339,13 @@ internal class DemoVoice(var first: VoiceState = VoiceState.Listening("", 0f)) :
     override val state = MutableStateFlow<VoiceState>(VoiceState.Off)
     var online: Boolean? = null
     var said: String? = null
-    override fun start(allowOnline: Boolean) { online = allowOnline; state.value = first }
-    override suspend fun finish(): String? { state.value = said?.let { VoiceState.Off } ?: VoiceState.Problem(VoiceProblem.NOTHING_HEARD); return said }
+    var recording = false
+    /** How a recording ends before it is written down, if not well. */
+    var trouble: VoiceProblem? = null
+    override fun start(allowOnline: Boolean, record: Boolean) { online = allowOnline; recording = record; state.value = first }
+    private fun written(): String? { state.value = trouble?.let { VoiceState.Problem(it) } ?: VoiceState.Off; return said.takeIf { trouble == null } }
+    override suspend fun again() = written()
+    override suspend fun finish(): String? { if (recording) return written(); state.value = said?.let { VoiceState.Off } ?: VoiceState.Problem(VoiceProblem.NOTHING_HEARD); return said }
     override fun cancel() { state.value = VoiceState.Off }
 }
 

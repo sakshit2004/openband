@@ -359,6 +359,7 @@ class ScreensTest {
         longTalk(activity) { current = it }
         oldTalk(activity) { current = it }
         speak(activity) { current = it }
+        record(activity) { current = it }
         tapHealth(activity) { current = it }
         tapAdd(activity) { current = it }
         closeNews(activity) { current = it }
@@ -652,12 +653,14 @@ class ScreensTest {
         assertTrue("$first, then $slid", slid != first && slid != "No point chosen")
         finger(0.3f to 0.5f, holdMs = 600)
         assertEquals("Holding reads too", first, said())
-        finger(0.3f to 0.9f, 0.3f to -1.5f)
-        assertEquals("Moving up scrolls and leaves the reading alone", first, said())
-        assertTrue(scrollers(view).any { (it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: 0f) > 20 * density })
         charts().first().config[SemanticsActions.SetProgress].action!!(0f)
         settle()
         assertTrue(said(), said() != first)
+        show(Shot("touch scroll") { full(Opening()) })
+        follow(view) { charts().isNotEmpty() }
+        finger(0.3f to 0.9f, 0.3f to -1.5f)
+        assertEquals("Moving up scrolls and reads nothing", "No point chosen", said())
+        assertTrue(scrollers(view).any { (it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: 0f) > 20 * density })
 
         // Each of the others, touched near its end.
         listOf(
@@ -705,6 +708,7 @@ class ScreensTest {
 
     /** What was said is sent once, or kept in the text field. It is never lost. */
     private fun speak(activity: ComponentActivity, show: (Shot) -> Unit) {
+        activity.getSharedPreferences("screens", 0).edit().putBoolean("record voice", false).commit()
         val assistant = DemoAssistant(true, AssistantReply("Good to know."))
         val voice = DemoVoice()
         show(Shot("speak") { Demo(Opening(Tab.AI), assistant = assistant, voice = voice) })
@@ -803,6 +807,67 @@ class ScreensTest {
         assertTrue("Open settings" !in words(view))
     }
 
+    /** Asked once, then the whole message is recorded. What was said survives a failure and leaving the tab. */
+    private fun record(activity: ComponentActivity, show: (Shot) -> Unit) {
+        val saved = activity.getSharedPreferences("screens", 0)
+        saved.edit().remove("record voice").commit()
+        val assistant = DemoAssistant(true, AssistantReply("Good to know."))
+        val voice = DemoVoice()
+        val mic = "Talk to the assistant"
+        show(Shot("record") { Demo(Opening(Tab.AI), assistant = assistant, voice = voice) })
+        val view = activity.window.decorView
+        follow(view)
+        tap(view, mic)
+        follow(view) { "Yes, record it" in words(view) }
+        shoot(activity, "voice-record-ask")
+        assertEquals("Nothing is heard before the answer", null, voice.online)
+        tap(view, "Yes, record it")
+        follow(view) { voice.recording }
+        assertTrue(voice.recording)
+        follow(view) { words(view).any { it.startsWith("Listening, 0:0") } }
+        shoot(activity, "voice-recording")
+        assertTrue("${words(view)}", words(view).any { it.startsWith("Listening, 0:0") })
+        voice.said = "a whole long message"
+        voice.trouble = VoiceProblem.OFFLINE
+        tap(view, "Stop and send")
+        follow(view) { "Try again" in words(view) }
+        shoot(activity, "voice-try-again")
+        assertTrue("The recording is kept", voice.state.value is VoiceState.Problem)
+        tap(view, "Try again")
+        follow(view) { "Try again" in words(view) }
+        assertTrue("${words(view)}", "Try again" in words(view))
+        voice.trouble = null
+        tap(view, "Try again")
+        follow(view) { "Good to know." in words(view) }
+        assertEquals(listOf("a whole long message"), assistant.sent)
+        // One that ended by itself, such as with a phone call, comes back with its words.
+        tap(view, mic)
+        follow(view)
+        voice.state.value = VoiceState.Problem(VoiceProblem.FAILED, "until the phone rang")
+        follow(view) { "until the phone rang" in typed(view) }
+        assertTrue("until the phone rang" in typed(view) && "Try again" !in words(view))
+        tap(view, "Send")
+        follow(view) { assistant.sent.size == 2 }
+        // Not asked twice, and leaving finishes the recording into the text field.
+        tap(view, mic)
+        follow(view)
+        voice.said = "and one more thing"
+        tap(view, "Sleep")
+        follow(view)
+        tap(view, "AI")
+        follow(view) { "and one more thing" in typed(view) }
+        assertTrue("and one more thing" in typed(view))
+        voice.state.value = VoiceState.Writing
+        follow(view) { "Writing it down" in words(view) }
+        assertTrue("Writing it down" in words(view))
+        voice.state.value = VoiceState.Off
+        show(Shot("record setting") { Demo(Opening(page = Page.AI_SETUP), assistant = assistant, voice = voice) })
+        follow(view) { "Record voice messages" in words(view) }
+        toggle(view, "Record voice messages")
+        follow(view)
+        assertEquals(false, ScreenMemory(activity).record)
+    }
+
     /** Fills in the only text field. */
     private fun type(root: View, text: String) {
         fun walk(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::walk)
@@ -882,8 +947,8 @@ class ScreensTest {
         val view = activity.window.decorView
         val app: @Composable () -> Unit = { OpenBandApp(DemoBand(BandState.Connected("Demo", 64, true)), DemoStore(), DemoEngine(), {}, {}, null, { true }, {}, null, {}, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, {}, null, null, null, null, null, null, null, null, Opening(), demoZone, { demoNow }) }
         show(Shot("news", content = app))
-        settle { "14 new things" in words(view) }
-        tap(view, "14 new things")
+        settle { "13 new things" in words(view) }
+        tap(view, "13 new things")
         settle { "What's new" in words(view) }
         assertTrue("Got it" in words(view))
         shoot(activity, "news-open")

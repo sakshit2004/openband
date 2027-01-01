@@ -339,6 +339,8 @@ internal fun OpenBandApp(
     val screenContext = LocalContext.current
     val memory = remember(screenContext) { ScreenMemory(screenContext) }
     var unit by remember(memory) { mutableStateOf(memory.unit) }
+    var record by remember(memory) { mutableStateOf(memory.record) }
+    val onRecord: (Boolean) -> Unit = { record = it; memory.record = it }
     var setDraft by remember { mutableStateOf<SetDraft?>(null) }
     val lifts = strength?.takeIf { workoutLog != null }?.let { store ->
         StrengthActions(
@@ -428,7 +430,7 @@ internal fun OpenBandApp(
     if (page == Page.AI_SETUP && assistant != null) {
         StatusBarIcons(light = false)
         BackHandler { page = null }
-        AiSetupScreen(assistant, aiOn, zone, { readSends(SENDS.size) }) { page = null }
+        AiSetupScreen(assistant, aiOn, zone, record == true, if (voice == null) null else onRecord, { readSends(SENDS.size) }) { page = null }
         return@BandTheme
     }
     val found by remember(source, insights, today) { insights?.let { source.insights(it, today) } ?: flowOf(emptyList()) }.collectAsStateWithLifecycle(emptyList())
@@ -828,7 +830,7 @@ internal fun OpenBandApp(
                     { sheet = Sheet.PROFILE }, onDate,
                 )
             }
-            Tab.AI -> assistant?.let { ChatScreen(it, voice, composer, scope, now, zone, unit, SENDS.getOrNull(sendsRead), { readSends(sendsRead + 1) }) { page = Page.AI_SETUP } }
+            Tab.AI -> assistant?.let { ChatScreen(it, voice, composer, scope, now, zone, unit, record, onRecord, SENDS.getOrNull(sendsRead), { readSends(sendsRead + 1) }) { page = Page.AI_SETUP } }
             Tab.HEALTH -> HealthTab(
                 readings, stressPoints(source, engine, todayData, usualRows).orEmpty(), stressEntry, fitnessEntry,
                 onMonitor = { page = Page.HEALTH },
