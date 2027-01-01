@@ -41,7 +41,7 @@ internal data class Pattern(
 internal class PatternFinder(private val history: History, private val lookbackDays: Int = 400) {
 
     fun findAll(): List<Pattern> {
-        val tested = KNOWN.map(::evaluate).filter { it.correlation != null }
+        val tested = (KNOWN + history.habits.flatMap { h -> OUTCOMES.map { SeriesPair(h, it, 1, minDays = HABIT_DAYS) } }).map(::evaluate).filter { it.correlation != null }
         val adjusted = Stats.adjust(tested.map { it.pValue })
         return tested.zip(adjusted)
             .map { (p, q) -> p.copy(pValue = q, verdict = if (p.verdict == Verdict.LINKED && q > MAX_FALSE_DISCOVERY) Verdict.NO_CLEAR_LINK else p.verdict) }
@@ -53,6 +53,7 @@ internal class PatternFinder(private val history: History, private val lookbackD
         val rows = (lookbackDays downTo 0).mapNotNull { back ->
             val d = history.today.minusDays(back.toLong())
             val from = d.minusDays(pair.lagDays.toLong())
+            if (history.leftOut(d) || history.leftOut(from)) return@mapNotNull null
             Row(d, history.comparable(pair.cause, from) ?: return@mapNotNull null, history.comparable(pair.effect, d) ?: return@mapNotNull null,
                 usual(pair.cause, from) ?: return@mapNotNull null, usual(pair.effect, d) ?: return@mapNotNull null,
                 history.comparable(pair.effect, d.minusDays(1)))
@@ -105,6 +106,9 @@ internal class PatternFinder(private val history: History, private val lookbackD
         const val MIN_CORRELATION = 0.12
         const val MAX_P = 0.05
         const val MAX_FALSE_DISCOVERY = 0.10
+        private const val HABIT_DAYS = 42
+        /** What a habit is held against. Nothing is known about it beforehand, so there are few, and [findAll] allows for them all. */
+        private val OUTCOMES = listOf(Series.SLEEP, Series.RESTING_HR, Series.HRV)
         private val WEEKEND = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
 
         /** From the metrics research: pairs with real support, and how many days each needs to show up. */
@@ -123,6 +127,7 @@ internal class PatternFinder(private val history: History, private val lookbackD
         /** A night belongs to the date it ends on, so what happens by day can only affect the next date's night. */
         fun pair(a: Series, b: Series): SeriesPair =
             KNOWN.find { it.cause.id == a.id && it.effect.id == b.id } ?: KNOWN.find { it.cause.id == b.id && it.effect.id == a.id }
+            ?: listOf(a to b, b to a).find { it.first.isHabit && it.second.timing == Timing.OVERNIGHT }?.let { (h, o) -> SeriesPair(h, o, 1, minDays = HABIT_DAYS) }
             ?: SeriesPair(a, b, if (a.timing == Timing.DAYTIME && b.timing == Timing.OVERNIGHT) 1 else 0)
     }
 }

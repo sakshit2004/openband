@@ -8,7 +8,8 @@ internal enum class Topic(val journal: JournalKind? = null) {
     SLEEP, WOKE, NAP, WORKOUT,
     MEAL(JournalKind.MEAL), CAFFEINE(JournalKind.CAFFEINE), ALCOHOL(JournalKind.ALCOHOL),
     FOCUS(JournalKind.FOCUS), MOOD(JournalKind.MOOD), ENERGY(JournalKind.ENERGY), STRESS(JournalKind.STRESS), SORENESS(JournalKind.SORENESS),
-    ILLNESS(JournalKind.ILLNESS), NOTE(JournalKind.NOTE);
+    ILLNESS(JournalKind.ILLNESS), NOTE(JournalKind.NOTE),
+    WATER, WEIGHT, /** One of the habits the person keeps an eye on. */ HABIT;
 
     val isRating get() = this in FOCUS..SORENESS
     /** Happened at a moment that has to be known. The others describe how the person is now. */
@@ -34,6 +35,8 @@ internal object Phrases {
     private val rules = listOf(
         Topic.NOTE to r("(?:skipped|missed|didn't (?:have|eat)|did not (?:have|eat)|no) (?:my )?(?:breakfast|lunch|dinner|food)|decaf"),
         Topic.NOTE to r("(?:slept|sleep was|sleep) (?:really |very |so |quite |pretty )?(?:well|badly|bad|poorly|good|great|terribly|terrible|okay|ok|fine|like a \\w+)|(?:didn't|did not|couldn't|could not|can't) (?:really )?sleep(?: \\w+)?"),
+        Topic.WATER to r("(?:drank|drunk|drinking|drink|had) (?:[\\w.,]+ ){0,6}?water|water"),
+        Topic.WEIGHT to r("(?:i )?weigh(?:ed|t)?(?: myself)?(?: in)?(?: at)?(?= .*\\d)"),
         Topic.ILLNESS to r("sick|ill|fever|flu|headache|head ache|migraine|cough(?:ing)?|sore throat|nause\\w+|stomach ?ache|(?:have|got|caught) a cold|vomit\\w*|threw up"),
         Topic.CAFFEINE to r("coffees?|espressos?|lattes?|cappuccinos?|americanos?|teas?|chai|matcha|energy drinks?|red ?bulls?|caffeine|colas?|coke"),
         Topic.ALCOHOL to r("beers?|wines?|whiske?ys?|vodkas?|rum|gin|tequilas?|shots?|cocktails?|alcohol|\\w+ drinks|drank|drinking"),

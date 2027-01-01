@@ -27,7 +27,12 @@ class LiveTalk {
             "normal coffees both, energy like a 2, mood 4", "yes", "so what was the most interesting thing about today", "haha yeah there was a deadline thing at 2 30 I forgot about that it was stressful as hell"),
         listOf("ok so yesterday um I slept fine I guess then I had this meeting at 10 which was super stressful then nothing much and gym from 6 to 7 it was honestly super easy like I barely did anything and then dinner around 9 and a glass of wine with it and scrolled till 3", "how do I fall asleep faster", "lol ok good point", "hi"),
         listOf("I have a headache and I skipped breakfast", "yes", "undo that", "how's my recovery and do you think I'm getting sick"),
+        listOf("had like three glasses of water so far and I did my stretching this morning but last night I was on my phone in bed again um and I weighed myself 72.4 kilos", "save it", "does stretching do anything for my sleep", "how are my habits going this week"),
         listOf("oh and just so you know I'm training for a half marathon in May and I usually work evenings so my bedtime is always late, anyway had lunch at 1", "so should I run today", "what do you know about me", "actually forget the half marathon I'm not doing it"),
+        // Short everyday messages, where the link with the band is easy to miss.
+        listOf("ugh so tired today", "had a big coffee just now", "I have a run planned for tomorrow morning, my brother ran 10k today", "what should I do about being tired"),
+        listOf("for breakfast I had two eggs and toast with butter at 9 and then lunch was a chicken burrito bowl at 1", "oh wait breakfast was at 10 and it was three eggs", "how much protein is that so far", "actually I didn't have the burrito bowl"),
+        listOf("went to the gym yesterday and did bench 3 sets of 8 at 60 kilos and squats 5 by 5 at 80", "drank like a litre of water since then", "that presentation this morning at 10 30 was brutal, and had some beers last night", "like three I think"),
     )
 
     @Test fun talk() {
@@ -45,16 +50,18 @@ class LiveTalk {
                         return r
                     }
                 }
-                val me = Person(scope = CoroutineScope(Dispatchers.Default)) { c, s -> OpenBandAssistant(store, store, store, c, model, s, { ZONE }, { at("2030-03-10T16:00") }, com.openband.app.metrics.HeartMetricsEngine(), personal = FakePersonal()) }
+                val me = Person(scope = CoroutineScope(Dispatchers.Default)) { c, s -> OpenBandAssistant(store, store, store, c, model, s, { ZONE }, { at("2030-03-10T16:00") }, com.openband.app.metrics.HeartMetricsEngine(), measurements = FakeMeasurements(), personal = FakePersonal(), plans = FakePlans("Stretching", "No phone in bed"), foods = FakeFoods(store), strength = FakeStrength(store)) }
                 lines.map { line ->
                     val start = System.nanoTime(); val r = me.send(line)
                     val drafts = r.drafts.map { d -> when (d) {
                         is Draft.Journal -> "${d.entry.kind} ${d.entry.value} ${Clock(0, ZONE).run { "${date(d.entry.timeMs)} ${show(d.entry.timeMs)}" }} \"${d.entry.note}\""
                         is Draft.Sleep -> "SLEEP ${Clock(0, ZONE).run { "${show(d.correction.startMs)} to ${show(d.correction.endMs)}" }}"
-                        is Draft.Exercise -> "WORKOUT ${d.workout.type}"
-                        is Draft.Measured, is Draft.HabitDone -> error("Not offered yet")
+                        is Draft.Measured -> "${d.measurement.kind} ${d.measurement.value} \"${d.words}\""
+                        is Draft.HabitDone -> "HABIT ${d.habit.name} ${d.answer.done} ${d.answer.date}"
+                        is Draft.Exercise -> "WORKOUT ${d.workout.type} ${Clock(0, ZONE).run { "${show(d.workout.startMs)} to ${show(d.workout.endMs!!)}" }} ${d.sets.map { StoredSet(it.exercise, it.reps, it.weightKg) }.tell()}"
+                        is Draft.Food -> "FOOD \"${d.entry.what}\" ${Clock(0, ZONE).show(d.entry.timeMs)} ${d.entry.numbers}"
                     } }
-                    "ME: $line\nAI (${(System.nanoTime() - start) / 1_000_000} ms${r.problem?.let { ", $it" }.orEmpty()}): ${r.text}\n    choices ${r.choices}\n    entries $drafts\n    based on ${r.evidence}"
+                    "ME: $line\nAI (${(System.nanoTime() - start) / 1_000_000} ms${r.problem?.let { ", $it" }.orEmpty()}): ${r.text}\n    ${me.last().drafts}, choices ${r.choices}\n    entries $drafts\n    based on ${r.evidence}"
                 }.joinToString("\n", postfix = "\n\n=====\n")
             } }.awaitAll()
             File(out!!).writeText(texts.joinToString("\n"))

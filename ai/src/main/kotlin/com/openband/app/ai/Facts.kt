@@ -30,6 +30,7 @@ internal class FactBuilder(private val history: History) {
         if (q.op == Op.ENTRIES) return listOf(entries(today.minusDays(q.ago.toLong()), q.days))
         val s = history.series(q.series) ?: return emptyList()
         val end = today.minusDays(q.ago.toLong())
+        if (s.isHabit && q.op !in setOf(Op.RELATE, Op.PATTERNS)) return listOf(habit(s, end, q.days))
         return when (q.op) {
             Op.LATEST -> listOfNotNull(latest(s, end) ?: missing(s))
             Op.COMPARE -> listOfNotNull(compare(s, end) ?: missing(s, "to say what is usual"))
@@ -48,6 +49,12 @@ internal class FactBuilder(private val history: History) {
                 else found.map(::pattern)
             }
         }
+    }
+
+    private fun habit(s: Series, end: LocalDate, days: Int): Fact {
+        val v = (0 until days).mapNotNull { history.raw(s, end.minusDays(it.toLong())) }
+        return sentence("habit.${s.id}.$end.$days", if (v.isEmpty()) "You haven't answered ${s.label} ${period(end, days)}."
+            else "You answered yes to ${s.label} on ${v.count { it >= 0.5 }} of ${v.size} answered ${plural(v.size, "day")} ${period(end, days)}.", s, v.isNotEmpty())
     }
 
     private fun entries(end: LocalDate, days: Int): Fact {
@@ -92,22 +99,22 @@ internal class FactBuilder(private val history: History) {
     fun compare(s: Series, end: LocalDate = today) = change(s, end)?.fact
 
     private fun average(s: Series, end: LocalDate, days: Int): Fact {
-        val v = history.window(s, end, days)
+        val v = history.window(s, end, days, everything = true)
         if (v.size < needed(days)) return missing(s, "for an average ${period(end, days)}", v.size, days)
         return phrase("average.${s.id}.$end.$days", "an average ${s.label} of ${s.format(v.map { it.second }.average())} ${period(end, days)}, " +
             "from ${v.size} recorded ${plural(v.size, "day")}", s)
     }
 
     private fun trend(s: Series, end: LocalDate, days: Int): Fact {
-        val now = history.window(s, end, days).map { it.second }
-        val before = history.window(s, end.minusDays(days.toLong()), days).map { it.second }
+        val now = history.window(s, end, days, everything = true).map { it.second }
+        val before = history.window(s, end.minusDays(days.toLong()), days, everything = true).map { it.second }
         if (now.size < needed(days) || before.size < needed(days)) return missing(s, "to compare the two periods", minOf(now.size, before.size), days)
         return phrase("trend.${s.id}.$end.$days", "an average ${s.label} of ${s.format(now.average())} ${period(end, days)}, " +
             "against ${s.format(before.average())} in the $days days before that", s)
     }
 
     private fun extreme(s: Series, end: LocalDate, days: Int, highest: Boolean): Fact {
-        val v = history.window(s, end, days)
+        val v = history.window(s, end, days, everything = true)
         if (v.isEmpty()) return missing(s, period(end, days), 0, days)
         val pick = if (highest) v.maxBy { it.second } else v.minBy { it.second }
         val word = when {
@@ -124,7 +131,7 @@ internal class FactBuilder(private val history: History) {
             Verdict.LINKED_BY_FORMULA -> "Your ${x.label} and ${y.label} are partly calculated from the same readings, so they move together by design and that link says nothing new about you."
             Verdict.TOO_FEW_DAYS -> "There are ${p.days} days with both ${x.label} and ${y.label} so far, and it takes at least ${p.needed} to say whether they are linked."
             Verdict.NO_CLEAR_LINK -> "Across ${p.days} days there is no clear link between your ${x.label} and your ${y.label}${nextDay(p)}."
-            Verdict.LINKED -> "${sideText(p)}, your ${y.label} averaged ${y.format(p.whenHigh!!)}, against ${y.format(p.whenLow!!)} on the other days " +
+            Verdict.LINKED -> "${sideText(p)}, your ${y.label} averaged ${y.format(p.whenHigh!!)}, against ${y.format(p.whenLow!!)} ${if (x.isHabit) "after a no" else "on the other days"} " +
                 "(${p.highDays} and ${p.lowDays} days). The two go together in your data, which does not prove that one causes the other."
         }
         return Fact(id, text, Fact.Shape.SENTENCE, listOf(x.id, y.id), measured = p.verdict == Verdict.LINKED || p.verdict == Verdict.NO_CLEAR_LINK)
@@ -132,6 +139,7 @@ internal class FactBuilder(private val history: History) {
 
     private fun sideText(p: Pattern): String {
         val x = p.pair.cause
+        if (x.isHabit) return if (p.pair.lagDays == 0) "On days you answered yes to ${x.label}" else "After days you answered yes to ${x.label}"
         val word = if (x.id == Series.BEDTIME.id) "a later" else "a higher"
         return if (p.pair.lagDays == 0) "On days with $word ${x.label} than your middle value" else "The day after $word ${x.label} than your middle value"
     }
