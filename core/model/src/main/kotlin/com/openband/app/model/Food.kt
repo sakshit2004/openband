@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.Flow
 enum class NumbersFrom {
     /** Typed by the person, for example from a label. */
     PERSON,
-    /** Guessed from words or a photo, then confirmed by the person. Always shown as an estimate. */
+    /** Guessed from words or a photo, without being asked about first. Always shown as an estimate, and can be undone or changed. */
     ESTIMATE,
 }
 
