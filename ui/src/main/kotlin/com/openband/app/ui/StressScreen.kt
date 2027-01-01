@@ -126,7 +126,7 @@ private fun Line(name: String, value: String, colour: Color?) {
     Row(Modifier.fillMaxWidth().padding(top = 12.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(10.dp)) {
         if (colour != null) Canvas(Modifier.padding(top = 5.dp).size(14.dp)) {
             if (colour == Color.Transparent) drawLine(Color.Gray, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 2.dp.toPx())
-            else drawRoundRect(colour, cornerRadius = CornerRadius(4.dp.toPx()))
+            else drawRoundRect(colour, cornerRadius = CornerRadius.Zero)
         }
         Text(name, Modifier.weight(1f), style = Type.strong)
         Text(value)

@@ -96,6 +96,7 @@ internal fun draftText(draft: Draft, nowMs: Long, zone: ZoneId, unit: WeightUnit
             }
             DraftText(name, value, listOfNotNull("${clock(m.timeMs, zone)} ${day(m.timeMs)}", draft.words.takeIf { it.isNotBlank() }?.let { "\"$it\"" }).joinToString(", "))
         }
+        is Draft.Change -> DraftText("", draft.title, draft.detail.ifBlank { null })
         is Draft.HabitDone -> DraftText(
             draft.habit.name, if (draft.answer.done) "Yes" else "No",
             when (draft.answer.date) { date(nowMs) -> "Habit, today"; date(nowMs).minusDays(1) -> "Habit, yesterday"; else -> "Habit, ${draft.answer.date.show("EEE d MMM")}" },

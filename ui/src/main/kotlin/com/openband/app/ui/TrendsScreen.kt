@@ -107,7 +107,7 @@ internal fun TrendsScreen(rows: List<DailyMetrics>, imported: List<ImportedDay>,
                     )
                     if (others.isNotEmpty()) {
                         Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(10.dp)) {
-                            Canvas(Modifier.padding(top = 5.dp).size(14.dp)) { drawRoundRect(elsewhereColour, cornerRadius = CornerRadius(4.dp.toPx())) }
+                            Canvas(Modifier.padding(top = 5.dp).size(14.dp)) { drawRoundRect(elsewhereColour, cornerRadius = CornerRadius.Zero) }
                             Text(
                                 "From $source, ${others.size} ${if (others.size == 1) "day" else "days"}, ${measure.show(others.average())} on average." + if (measure == Measure.HRV) " $source measures this in its own way, so don't compare the two." else "",
                                 style = Type.small,

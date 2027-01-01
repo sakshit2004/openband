@@ -18,9 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -45,10 +45,18 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-internal val DockSpace = 116.dp
+internal val DockSpace = 88.dp
+
+/** Every line that holds something together. */
+internal val EdgeWidth = 2.dp
+
+/** A hard edge around [background]. Solid black or white needs none of its own. */
+@Composable
+internal fun edge(background: Color = LocalPalette.current.panel, ink: Color = LocalContentColor.current): BorderStroke =
+    BorderStroke(EdgeWidth, if (background == Field.ink && ink != LocalPalette.current.ink || background == LocalPalette.current.strong) background else ink)
 
 /** The dock itself, without the system's navigation bar below it. */
-internal val DockHeight = 72.dp
+internal val DockHeight = 64.dp
 internal val Gutter = 20.dp
 
 /** A scrolling screen that leaves room for the dock. */
@@ -80,8 +88,8 @@ internal fun Pill(
     selected: Boolean? = null,
     border: Color? = null,
 ) {
-    val shape = RoundedCornerShape(24.dp)
-    val stroke = border?.let { BorderStroke(1.5.dp, it) }
+    val shape = RectangleShape
+    val stroke = if (background == Color.Transparent) border?.let { BorderStroke(EdgeWidth, it) } else edge(background, border ?: ink)
     val content: @Composable () -> Unit = {
         Box(Modifier.heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 10.dp), Alignment.Center) {
             Text(label, style = Type.strong, textAlign = TextAlign.Center)
@@ -96,14 +104,14 @@ internal fun Pill(
 
 @Composable
 internal fun WideButton(label: String, onClick: () -> Unit, background: Color, ink: Color, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    Surface(onClick, modifier.fillMaxWidth(), enabled = enabled, shape = RoundedCornerShape(28.dp), color = background, contentColor = ink) {
+    Surface(onClick, modifier.fillMaxWidth(), enabled = enabled, shape = RectangleShape, border = if (background == Color.Transparent) null else edge(background, ink), color = background, contentColor = ink) {
         Box(Modifier.heightIn(min = 56.dp).padding(16.dp), Alignment.Center) { Text(label, style = Type.strong.copy(fontSize = Type.lead.fontSize)) }
     }
 }
 
 @Composable
 internal fun Card(background: Color, ink: Color, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = background, contentColor = ink) {
+    Surface(modifier.fillMaxWidth(), shape = RectangleShape, border = edge(background, ink), color = background, contentColor = ink) {
         Column(Modifier.padding(18.dp), content = content)
     }
 }
@@ -116,7 +124,7 @@ internal enum class Glyph { BACK, FORWARD, CLOSE, PLUS, MINUS, PERSON, SEND, MIC
 
 @Composable
 internal fun GlyphButton(glyph: Glyph, label: String, onClick: () -> Unit, ink: Color, modifier: Modifier = Modifier, background: Color = Color.Transparent, size: Dp = 48.dp, enabled: Boolean = true) {
-    Surface(onClick, modifier.size(size).semantics { contentDescription = label; role = Role.Button }, enabled = enabled, shape = CircleShape, color = background, contentColor = ink) {
+    Surface(onClick, modifier.size(size).semantics { contentDescription = label; role = Role.Button }, enabled = enabled, shape = RectangleShape, color = background, contentColor = ink) {
         Box(contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(24.dp)) { glyph(glyph, if (enabled) ink else ink.copy(alpha = 0.35f)) }
         }
@@ -125,9 +133,9 @@ internal fun GlyphButton(glyph: Glyph, label: String, onClick: () -> Unit, ink: 
 
 private fun DrawScope.glyph(glyph: Glyph, colour: Color) {
     val u = size.width / 24f
-    val width = 2.3f * u
+    val width = 2.6f * u
     fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
-        drawLine(colour, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), width, StrokeCap.Round)
+        drawLine(colour, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), width, StrokeCap.Square)
     when (glyph) {
         Glyph.BACK -> { line(15f, 5f, 8f, 12f); line(8f, 12f, 15f, 19f) }
         Glyph.FORWARD -> { line(9f, 5f, 16f, 12f); line(16f, 12f, 9f, 19f) }

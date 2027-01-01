@@ -362,6 +362,12 @@ internal val demoDrafts: List<Draft> = listOf(
     Draft.Exercise(LoggedWorkout(demoToday.minusDays(1).time(18, 0), demoToday.minusDays(1).time(18, 45), "Run")),
 )
 
+/** Yesterday evening, so a new day starts above it. */
+internal val demoOldChat: List<ChatMessage> = listOf(
+    ChatMessage(1, demoNow - 20 * 60 * MINUTE, said = "Had pasta and went to bed late"),
+    ChatMessage(2, demoNow - 20 * 60 * MINUTE, reply = AssistantReply("Noted. Your heart rate stayed about 6 bpm higher than usual until midnight.")),
+)
+
 /** What one message about a day becomes. */
 internal val demoTold: List<Draft> = listOf(
     Draft.Food(FoodEntry(demoToday.time(8, 30), "Two eggs on toast", FoodNumbers(kcal = 340.0, proteinG = 18.0, from = NumbersFrom.ESTIMATE))),
@@ -371,6 +377,12 @@ internal val demoTold: List<Draft> = listOf(
         List(3) { StrengthSet(0, "Bench press", 8, 60.0, demoToday.time(12, 10 + it)) } + listOf(StrengthSet(0, "Pull-up", 10, null, demoToday.time(12, 30)), StrengthSet(0, "Pull-up", 8, null, demoToday.time(12, 33))),
     ),
     Draft.Journal(JournalEntry(demoNow, JournalKind.ENERGY, 1.0, "exhausted")),
+)
+
+/** What a message that sets things up becomes. */
+internal val demoSetUp = listOf(
+    Draft.Change("Silent wake alarm at 06:30", "Every weekday, up to 30 min earlier if you already seem awake. Before: 07:00 every day.", "alarm"),
+    Draft.Change("Sleep goal of 7h 30m", "5 nights a week", "goal"),
 )
 
 internal val demoInsight = Insight(

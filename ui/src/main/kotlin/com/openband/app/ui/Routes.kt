@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -21,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -131,7 +131,7 @@ internal fun RouteShape(points: List<RoutePoint>, line: Color, ground: Color, he
 @Composable
 internal fun RouteCard(route: RouteData, type: String?, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val palette = LocalPalette.current
-    Surface(onOpen, modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = palette.panel, contentColor = palette.ink) {
+    Surface(onOpen, modifier.fillMaxWidth(), shape = RectangleShape, border = edge(), color = palette.panel, contentColor = palette.ink) {
         Column(Modifier.padding(16.dp)) {
             Text("Route", style = Type.strong)
             RouteShape(route.points, Field.effortDeep, palette.panel, 120.dp, Modifier.padding(vertical = 10.dp))
