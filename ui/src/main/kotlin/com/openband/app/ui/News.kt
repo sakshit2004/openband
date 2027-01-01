@@ -33,6 +33,12 @@ internal val SENDS = listOf(
     "You can now set things up by telling the assistant. When you ask it to set something up, your goals, habits, rest days, alarm, reminders, routines and training plan go along too, and whether a trip is planned. If you tell it a blood pressure or glucose reading, those words are sent as well. Readings stored in the app are not.",
 )
 
+/** All of [SENDS] in one, for a person who missed more than one. Change it together with them. */
+internal const val SENDS_ALL = "The assistant now sends more to OpenRouter.\nAlways: last night's sleep, recovery and heart rate figures, today's strain, stress, workouts and log with food and water, habit names, breaks, and what it remembers about you.\nWhen it fits: other results and journal entries, goals, habit answers, weight.\nTo set something up: also rest days, alarm, reminders, routines, training plan, and whether a trip is planned.\nNever, unless you tell it yourself: routes, medicine, cycle log, stored blood pressure or glucose. Heart rate recordings never go."
+
+/** The next thing to read, null when the person has read it all. */
+internal fun unreadSends(read: Int): String? = if (SENDS.size - read > 1) SENDS_ALL else SENDS.getOrNull(read)
+
 /** @param since the [NEWS] it came with, so that a person sees only what they have not closed yet */
 internal data class NewsItem(val since: Int, val title: String, val text: String, val onOpen: () -> Unit)
 

@@ -53,6 +53,8 @@ internal fun isPartial(night: SleepSession, gaps: List<RecordingGap>) =
 
 /** How far a hole may be from the night. Falling asleep again after one takes a while to show. */
 private const val HOLE_REACH_MS = 20 * MINUTE
+/** Longer, and the other side is another night, as with a band worn only at night. */
+private const val LONGEST_HOLE_MS = 6 * 60 * MINUTE
 private const val HOLE_SIDE_MS = 30 * MINUTE
 private const val HOLE_SIDE_MINUTES = 10
 private const val CALM_BPM = 5
@@ -66,7 +68,7 @@ private const val CALM_BPM = 5
 internal fun holesAround(night: SleepSession, gaps: List<RecordingGap>, samples: List<HeartSample>): List<RecordingGap> {
     fun median(from: Long, to: Long): Int? = samples.filter { it.timeMs in from until to }
         .takeIf { l -> l.distinctBy { it.timeMs / MINUTE }.size >= HOLE_SIDE_MINUTES }?.map { it.bpm }?.sorted()?.let { it[it.size / 2] }
-    val near = gaps.filter { it.endMs - it.startMs >= PARTIAL_NIGHT_MS }
+    val near = gaps.filter { it.endMs - it.startMs in PARTIAL_NIGHT_MS..LONGEST_HOLE_MS }
     if (near.isEmpty()) return emptyList()
     val calm = (median(night.startMs, night.endMs) ?: return emptyList()) + CALM_BPM
     return near.filter { g ->
