@@ -134,4 +134,46 @@ class FillingTest {
         a.send("3 maybe, and more like 150 mg")
         assertEquals(listOf("legs are sore from yesterday" to 3.0, "coffee at 9" to 150.0), store.journal.map { it.note to it.value }); assertEquals(at("2030-03-10T09:00"), store.journal.last().timeMs)
     }
+
+    @Test fun `what was changed by hand stays, says so, and goes only when asked again`() = runTest {
+        val a = person(); reads(item("meal", "eggs at 9", eggs), item("water", "500 ml water")); a.send("eggs at 9, 500 ml water"); val card = a.last().id
+        val id = store.journal.single().id; foods.numbers[id] = FoodNumbers(500.0)
+        val said = a.send("undo"); assertContains(said.text, "\"eggs\" stayed, because you changed it by hand"); assertTrue(water.all.value.isEmpty()); assertEquals(1, store.journal.size)
+        val shown = a.all().first { it.id == card }; assertEquals(DraftState.SAVED, shown.drafts); assertEquals(500.0, (shown.reply!!.drafts.single() as Draft.Food).entry.numbers!!.kcal)
+        a.send("undo"); assertTrue(store.journal.isEmpty()); assertEquals(DraftState.TAKEN_BACK, a.all().first { it.id == card }.drafts)
+    }
+
+    @Test fun `one card that was changed by hand stays when it is tapped away`() = runTest {
+        val a = person(); reads(item("meal", "eggs at 9", eggs)); val r = a.send("eggs at 9"); foods.numbers[store.journal.single().id] = FoodNumbers(500.0)
+        a.assistant.leaveOut(a.last().id, r.drafts[0]); assertEquals(DraftState.SAVED, a.last().drafts); assertEquals(1, store.journal.size); assertContains(a.last().reply!!.text, "changed it by hand")
+        a.assistant.leaveOut(a.last().id, a.last().reply!!.drafts[0]); assertTrue(store.journal.isEmpty())
+    }
+
+    @Test fun `a correction goes on from what was changed by hand`() = runTest {
+        val a = person(); reads(item("meal", "eggs at 9", eggs)); a.send("eggs at 9"); foods.numbers[store.journal.single().id] = FoodNumbers(500.0)
+        reads(item("meal", "breakfast was at 10", """"start":"10","start_half":"am","changes":1,"food":{"what":"Eggs for breakfast","kcal":200,"protein_g":14,"carbs_g":2,"fat_g":15}""")); a.send("no wait, breakfast was at 10")
+        assertEquals(at("2030-03-10T10:00"), store.journal.single().timeMs); assertEquals(FoodNumbers(500.0), foods.numbers[store.journal.single().id])
+        a.send("undo"); assertEquals(at("2030-03-10T09:00"), store.journal.single().timeMs); assertEquals(FoodNumbers(500.0), foods.numbers[store.journal.single().id])
+    }
+
+    @Test fun `a meal that was moved by hand is the one that is corrected`() = runTest {
+        val a = person(); reads(item("meal", "eggs at 9", eggs)); a.send("eggs at 9"); val e = store.journal.single()
+        foods.saveFood(FoodEntry(at("2030-03-10T08:00"), e.note!!, foods.numbers[e.id], e.id))
+        reads(item("meal", "breakfast was at 10", """"start":"10","start_half":"am","changes":1""")); a.send("no wait, breakfast was at 10"); assertEquals(at("2030-03-10T10:00"), store.journal.single().timeMs)
+    }
+
+    @Test fun `a set added by hand stays through undo and a correction`() = runTest {
+        val a = person(); reads(item("workout", "gym from 10 to 11", """"start":"10","start_half":"am","end":"11","end_half":"am","sets":[{"exercise":"bench press","sets":3,"reps":8,"weight":60,"unit":"kg"}]"""))
+        a.send("gym from 10 to 11, bench press 3 sets of 8 at 60"); strength.saveSet(StrengthSet(store.logged.single().id, "Squat", 5, 100.0, at("2030-03-10T10:50")))
+        assertTrue(a.assistant.undo(a.last().id)); assertEquals(1, store.logged.size)
+        reads(item("workout", "gym was 10 to 12", """"start":"10","start_half":"am","end":"12","changes":1""")); a.send("gym was 10 to 12")
+        assertEquals(at("2030-03-10T12:00"), store.logged.single().endMs); assertEquals(listOf("Bench press", "Bench press", "Bench press", "Squat"), strength.left.map { it.exercise })
+    }
+
+    @Test fun `what was deleted by hand comes back only after a yes`() = runTest {
+        val a = person(); reads(item("meal", "eggs at 9", eggs)); a.send("eggs at 9"); foods.deleteFood(store.journal.single().id)
+        reads(item("meal", "breakfast was at 10", """"start":"10","start_half":"am","changes":1""")); a.send("no wait, breakfast was at 10")
+        assertTrue(store.journal.isEmpty()); assertEquals(DraftState.OFFERED, a.last().drafts); assertContains(model.sent.last(), "must have deleted it by hand")
+        a.send("yes"); assertEquals(at("2030-03-10T10:00"), store.journal.single().timeMs)
+    }
 }

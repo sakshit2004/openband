@@ -52,7 +52,11 @@ internal data class StoredFood(val kcal: Double? = null, val protein: Double? = 
 internal data class StoredSet(val exercise: String, val reps: Int, val weightKg: Double? = null)
 /** What the reply [message] stored. */
 @Serializable
-internal data class Replaces(val message: Long, val saved: StoredUndo)
+internal data class Replaces(val message: Long, val saved: StoredUndo,
+    /** How it is now, if the person changed it by hand since. */ val now: StoredUndo? = null,
+    /** They deleted it by hand since. */ val gone: Boolean = false) {
+    val target get() = now ?: saved
+}
 
 internal data class Reading(val pieces: List<Piece>, val plan: QueryPlan?, /** Replaces what was said before. */ val corrects: Boolean = false,
     /** Answers to open questions, by their place in the list the model got. */ val answers: List<Pair<Int, String>> = emptyList(),
