@@ -1,0 +1,336 @@
+package com.openband.app.ai
+
+import com.openband.app.model.DailyMetrics
+import com.openband.app.model.Draft
+import com.openband.app.model.JournalEntry
+import com.openband.app.model.JournalKind
+import com.openband.app.model.LoggedWorkout
+import com.openband.app.model.SleepCorrection
+import com.openband.app.model.SleepSession
+import com.openband.app.model.Workout
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+
+/** What the app already has, for comparing with what the person says. */
+internal class Recorded(val daily: Map<LocalDate, DailyMetrics>, val workouts: List<Workout>, val journal: List<JournalEntry> = emptyList()) {
+    /** What this drink had the last times, if that was always the same. Someone's usual coffee needs asking about only twice. */
+    fun usualCaffeine(drink: String): Double? = journal.filter { it.kind == JournalKind.CAFFEINE && it.value > 0 && Entry.drink(it.note.orEmpty()) == drink }
+        .sortedBy { it.timeMs }.takeLast(3).map { it.value }.takeIf { it.size >= 2 && it.distinct().size == 1 }?.first()
+}
+
+/** A question about one entry. [take] returns false when the answer didn't settle it. */
+internal class Ask(val text: String, val choices: List<String>, val take: (String) -> Boolean)
+
+/** One thing the person said, on its way to a [Draft]. Whatever is missing or could mean two things is asked for. */
+internal class Entry(var piece: Piece, private val clock: Clock, private val recorded: Recorded) {
+    private var moment: Long? = null
+    private var span: Pair<Long, Long>? = null
+    var value: Double? = null
+        private set
+    /** What to tell the person when there is nothing to store, such as a night the band already has right. */
+    var remark: String? = null
+        private set
+    private var night: LocalDate? = null
+    private var settled = false
+    private var asleep: Said.Clock? = piece.start as? Said.Clock
+    private var awake: Said.Clock? = piece.end as? Said.Clock
+
+    /** Keeps a rating or amount when only the time was corrected. */
+    fun inherit(old: Entry) { if (value == null) value = old.value }
+
+    fun next(): Ask? = if (piece.loose) Ask("What happened ${around(piece.start!!)}?", emptyList()) { a ->
+        RuleReader.pieces(a, clock.today.dayOfWeek).firstOrNull { !it.loose }?.also { p ->
+            piece = p.copy(start = p.start ?: piece.start, unclear = false, day = if (p.day == DayWord.NONE) piece.day else p.day, back = if (p.day == DayWord.NONE) piece.back else p.back)
+            asleep = piece.start as? Said.Clock; awake = piece.end as? Said.Clock
+        } != null
+    } else when (piece.topic) {
+        Topic.SLEEP -> nextForSleep()
+        Topic.WORKOUT -> nextForWorkout()
+        else -> nextForJournal()
+    }
+
+    // Sleep
+
+    private fun nextForSleep(): Ask? {
+        if (settled) return null
+        val date = night ?: nightDate() ?: return Ask(
+            "Which night was that?", nightsMeant().map(::nightName),
+        ) { a -> nightsMeant().find { nightName(it) == a.trim() }?.also { night = it } != null }
+        night = date
+        val have = recorded.daily[date]?.sleep
+        val from = asleep; val to = awake
+        if (from == null && to == null) {
+            val length = Times.length(piece.text)
+            if (length != null && have != null && abs((have.asleepMs ?: have.inBedMs) - length) <= CLOSE_MS) return keep(have)
+            return askTimes("From when to when did you sleep?")
+        }
+        if (to == null) {
+            if (have != null && from!!.readings.any { abs(startOn(date, it) - have.startMs) <= CLOSE_MS }) return keep(have)
+            return Ask("You fell asleep around ${words(from!!)}. When did you wake up?", emptyList()) { a ->
+                (Times.find(a) + Times.find("at $a")).filterIsInstance<Said.Clock>().lastOrNull()?.also { awake = it } != null
+            }
+        }
+        if (from == null) {
+            if (have != null && to.readings.any { abs(clock.ms(date, it) - have.endMs) <= CLOSE_MS }) return keep(have)
+            return Ask("You woke up around ${words(to)}. When did you fall asleep?", emptyList()) { a ->
+                (Times.find(a) + Times.find("at $a")).filterIsInstance<Said.Clock>().firstOrNull()?.also { asleep = it } != null
+            }
+        }
+        val options = clock.nights(date, from, to)
+        if (options.isEmpty()) return askTimes("Those times don't add up to a finished night. From when to when did you sleep?")
+        val said = options.singleOrNull() ?: return pick("Which times do you mean?", options) { asleep = exact(it.first); awake = exact(it.second) }
+        if (have == null) { span = said; settled = true; return null }
+        if (abs(said.first - have.startMs) <= CLOSE_MS && abs(said.second - have.endMs) <= CLOSE_MS) return keep(have)
+        val mine = "Mine: ${show(said)}"; val app = "The app's: ${show(have.startMs to have.endMs)}"
+        return Ask("You said ${show(said)}, but the app has ${show(have.startMs to have.endMs)} for that night. Which is right?", listOf(mine, app)) { a ->
+            when {
+                a == mine || Regex("\\b(mine|my|me|i am|i'm right)\\b", RegexOption.IGNORE_CASE).containsMatchIn(a) -> { span = said; settled = true; true }
+                a == app || Regex("\\b(app|band|yours|recorded|whoop)\\b", RegexOption.IGNORE_CASE).containsMatchIn(a) -> { keep(have); true }
+                else -> false
+            }
+        }
+    }
+
+    private fun startOn(date: LocalDate, t: java.time.LocalTime) = clock.ms(if (t.hour >= 18) date.minusDays(1) else date, t)
+
+    private fun nightsMeant() = clock.today.minusDays(piece.back.toLong()).let { listOf(it.plusDays(1), it) }
+
+    /** null when "yesterday" could mean either of two nights. */
+    private fun nightDate(): LocalDate? {
+        if (piece.day != DayWord.EARLIER) return clock.today
+        if (!piece.unclear) return nightsMeant()[1]
+        // "Yesterday I went to bed at 11 pm" is the night that ended today.
+        val evening = asleep?.readings?.all { it.hour >= 18 } == true
+        return if (evening) nightsMeant()[0] else null
+    }
+
+    private fun keep(have: SleepSession): Ask? {
+        remark = "The app has ${show(have.startMs to have.endMs)} for that night, so I'll leave it as it is."
+        settled = true
+        return null
+    }
+
+    private fun askTimes(text: String) = Ask(text, emptyList()) { a ->
+        val t = Times.find(a).filterIsInstance<Said.Clock>()
+        if (t.size < 2) false else { asleep = t[0]; awake = t[1]; true }
+    }
+
+    private fun exact(ms: Long) = clock.local(ms).let { Said.Clock(if (it.hour % 12 == 0) 12 else it.hour % 12, it.minute, if (it.hour < 12) Half.AM else Half.PM, 0..0) }
+
+    // Workouts
+
+    private fun nextForWorkout(): Ask? {
+        if (settled) return null
+        val name = workoutName()
+        val spans = spans(piece.start, piece.end, Times.length(piece.text))
+        if (spans.size == 1) { span = spans[0]; settled = true; return null }
+        if (spans.size > 1) return pick("When was the ${name.lowercase()}?", spans) { span = it; settled = true }
+        val day = when (piece.day) { DayWord.EARLIER -> clock.today.minusDays(piece.back.toLong()); DayWord.LAST_NIGHT -> clock.today.minusDays(1); else -> clock.today }
+        val seen = recorded.workouts.filter { it.loggedId == null && it.type == null && clock.date(it.startMs) == day }.map { it.startMs to it.endMs }
+        val known = piece.start?.let { clock.moments(it, piece.day, piece.back) }.orEmpty()
+        val near = seen.filter { s -> known.isEmpty() || known.any { it in s.first - CLOSE_MS..s.second } }
+        val read = { a: String ->
+            val t = Times.find(a)
+            spans(t.getOrNull(0) ?: piece.start, t.getOrNull(1), Times.length(a)).singleOrNull()?.let { span = it; settled = true; true } ?: false
+        }
+        if (near.isEmpty()) return Ask(if (known.isEmpty()) "When did the ${name.lowercase()} start and finish?" else "How long was the ${name.lowercase()}, or when did it finish?", emptyList(), read)
+        val names = near.map(::show)
+        return Ask("Your heart rate shows exercise ${names.joinToString(" and ")}. Was that the ${name.lowercase()}?", names.map { "Yes, $it" } + "No") { a ->
+            val i = names.indexOfFirst { it in a }
+            when {
+                i >= 0 -> { span = near[i]; settled = true; true }
+                near.size == 1 && YES.containsMatchIn(a) -> { span = near[0]; settled = true; true }
+                else -> read(a)
+            }
+        }
+    }
+
+    private fun spans(start: Said?, end: Said?, length: Long?): List<Pair<Long, Long>> {
+        if (start == null) return emptyList()
+        val from = clock.moments(start, piece.day, piece.back)
+        val to = when {
+            end != null -> clock.moments(end, piece.day, piece.back)
+            length != null -> return from.map { it to it + length }.filter { it.second <= clock.nowMs }
+            else -> return emptyList()
+        }
+        return from.flatMap { s -> to.filter { it - s in 60_000..MAX_WORKOUT_MS }.map { s to it } }
+    }
+
+    private fun workoutName(): String {
+        val t = piece.text.lowercase()
+        return NAMES.entries.firstOrNull { Regex("\\b(${it.key})").containsMatchIn(t) }?.value ?: "Workout"
+    }
+
+    // Journal
+
+    private fun nextForJournal(): Ask? {
+        if (settled) return null
+        val topic = piece.topic
+        val none = (topic == Topic.CAFFEINE || topic == Topic.ALCOHOL) && NONE.containsMatchIn(piece.text)
+        if (none) value = 0.0
+        val what = shortText()
+        if (moment == null) {
+            val said = piece.start
+            if (piece.unclear && said != null) return Ask("Was ${around(said)} when you had this: \"$what\"?", listOf("Yes", "No")) { a ->
+                when {
+                    NO.containsMatchIn(a) -> { piece = piece.copy(start = null, unclear = false); true }
+                    YES.containsMatchIn(a) -> { piece = piece.copy(unclear = false); true }
+                    else -> takeTime(a)
+                }
+            }
+            val options = said?.let { clock.moments(it, piece.day, piece.back, usualHours()) }.orEmpty()
+            val otherDay = piece.day == DayWord.EARLIER || piece.day == DayWord.LAST_NIGHT
+            when {
+                options.size == 1 -> moment = options[0]
+                options.size > 1 -> return pick("Which time do you mean for \"$what\"?", options.map { it to it }) { moment = it.first }
+                // A remark isn't worth a question. It is kept as said now, with the day it is about.
+                said == null && otherDay && topic == Topic.NOTE -> {
+                    val about = if (piece.day == DayWord.LAST_NIGHT) "last night" else clock.today.minusDays(piece.back.toLong()).format(DATE)
+                    if (piece.day != DayWord.LAST_NIGHT || !piece.text.contains(about, ignoreCase = true)) piece = piece.copy(text = "${piece.text.trim()} ($about)")
+                    moment = clock.nowMs
+                }
+                // How someone feels, or that they had none of something, is about now unless they say otherwise.
+                said == null && !otherDay && (!topic.isEvent || none) -> moment = clock.nowMs
+                else -> return Ask("${if (said != null) "That time is still to come. " else ""}About when was this${if (otherDay) " (${if (piece.day == DayWord.LAST_NIGHT) "last night" else if (piece.back == 1) "yesterday" else clock.today.minusDays(piece.back.toLong()).format(DATE)})" else ""}: \"$what\"?",
+                    if (otherDay) emptyList() else listOf("Just now"), ::takeTime)
+            }
+        }
+        if (value == null) {
+            when {
+                topic.isRating -> {
+                    val (low, high) = scale()
+                    (given(RATED) ?: rating())?.let { value = it } ?: return Ask("How was your ${topic.name.lowercase()}, from 1 ($low) to 5 ($high)?",
+                        listOf("1", "2", "3", "4", "5")) { a -> Regex("^\\D*([1-5])(?![\\d.])").find(a)?.also { value = it.groupValues[1].toDouble() } != null }
+                }
+                topic == Topic.CAFFEINE -> (given(MG) ?: piece.amount?.let { MG.find(it) }?.groupValues?.get(1)?.toDouble() ?: regular() ?: usual())?.let { value = it } ?: return Ask("About how much caffeine was in \"$what\"? A regular coffee has about 100 mg, and a black tea about 50 mg.",
+                    listOf("50 mg", "100 mg", "200 mg")) { a -> number(a)?.takeIf { it in 1.0..1000.0 }?.also { value = it } != null }
+                topic == Topic.ALCOHOL -> (piece.amount?.let(::number)?.takeIf { it in 0.5..40.0 } ?: given(DRINKS))?.let { value = it } ?: return Ask("How many standard drinks was \"$what\"? One is about a small beer, a glass of wine or a shot.",
+                    listOf("1", "2", "3", "4")) { a -> number(a)?.takeIf { it in 0.5..40.0 }?.also { value = it } != null }
+                else -> value = 1.0
+            }
+        }
+        settled = true
+        return null
+    }
+
+    private fun takeTime(answer: String): Boolean {
+        val said = Times.find(answer).firstOrNull() ?: Times.find("at $answer").firstOrNull() ?: return false
+        // In a reply about yesterday, "at 8" is still about yesterday.
+        val other = Phrases.split(answer, clock.today.dayOfWeek).firstOrNull()?.takeIf { it.day != DayWord.NONE }
+        val day = other?.day ?: piece.day; val back = other?.back ?: piece.back
+        if (clock.moments(said, day, back).isEmpty()) return false
+        piece = piece.copy(start = said, unclear = false, day = day, back = back)
+        return true
+    }
+
+    private fun usualHours(): ClosedRange<Int>? {
+        val t = piece.text.lowercase()
+        return when {
+            piece.topic != Topic.MEAL -> null
+            "breakfast" in t -> 4..12
+            "lunch" in t -> 11..16
+            "dinner" in t || "supper" in t -> 16..23
+            else -> null
+        }
+    }
+
+    private fun scale() = when (piece.topic) {
+        Topic.STRESS -> "calm" to "very stressed"
+        Topic.SORENESS -> "not sore" to "very sore"
+        else -> "very low" to "very high"
+    }
+
+    /** "4 out of 5" or just "4" as an answer to how it was. Another scale is asked about instead of converted. */
+    private fun rating(): Double? = piece.amount?.let { Regex("^\\D*([1-5])(?:\\s*(?:/|out of)\\s*5)?\\D*$").find(it) }?.groupValues?.get(1)?.toDouble()
+
+    /** The question for the amount says what a regular coffee has, so someone who says it was one has answered. */
+    private fun regular(): Double? = 100.0.takeIf { drink(piece.text) == "coffee" && REGULAR.containsMatchIn(piece.text + " " + piece.amount.orEmpty()) }
+
+    /** Keeps the words of a feeling or a drink without a number, for someone who doesn't care to give one. */
+    fun toNote(): Boolean {
+        if (moment == null || value != null || piece.topic.journal == null) return false
+        piece = piece.copy(topic = Topic.NOTE)
+        return true
+    }
+    /** How often the question may come up before it is let go. */
+    val patience get() = if (piece.topic.isRating) 1 else 2
+
+    private fun usual(): Double? = drink(piece.text + " " + piece.amount.orEmpty())?.let(recorded::usualCaffeine)?.also {
+        remark = "I took ${it.toInt()} mg for \"${shortText()}\", like the last times."
+    }
+
+    /** The same drink in the same message has the same amount, so it is asked once. */
+    fun shareAmount(other: Entry) {
+        if (piece.topic != Topic.CAFFEINE || other.piece.topic != Topic.CAFFEINE || other.value != null) return
+        if (value != null && drink(piece.text) != null && drink(piece.text) == drink(other.piece.text)) other.value = value
+    }
+
+    private fun given(pattern: Regex): Double? = pattern.find(piece.text)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.let(::number)
+
+    // Shared
+
+    private fun pick(text: String, options: List<Pair<Long, Long>>, take: (Pair<Long, Long>) -> Unit): Ask {
+        val names = options.map(::show)
+        return Ask(text, names) { a ->
+            val i = names.indexOf(a.trim()).takeIf { it >= 0 } ?: Times.find(a).firstOrNull()?.let { said ->
+                options.indices.singleOrNull { o -> said is Said.Clock && (said.half != null || said.hour > 12) && said.readings.any { it == clock.local(options[o].first) } }
+            }
+            i != null && options.getOrNull(i)?.also(take) != null
+        }
+    }
+
+    private fun show(p: Pair<Long, Long>): String {
+        val day = if (clock.date(p.second) == clock.today) "" else if (clock.date(p.second) == clock.today.minusDays(1)) " yesterday" else " on ${clock.date(p.second).format(DATE)}"
+        return if (p.first == p.second) clock.show(p.first) + day else "${clock.show(p.first)} to ${clock.show(p.second)}$day"
+    }
+    private fun nightName(d: LocalDate) = "The night to ${d.format(DATE)}"
+    private fun around(s: Said) = if (s is Said.Clock) "around ${words(s)}" else "then"
+    private fun words(c: Said.Clock) = "${c.hour}${if (c.minute > 0 || c.half == null && (c.hour > 12 || c.hour == 0)) ":%02d".format(Locale.ROOT, c.minute) else ""}${c.half?.let { " ${it.name.lowercase()}" }.orEmpty()}"
+    private fun shortText() = piece.text.trim().trimEnd(',', '.').let { if (it.length > 60) it.take(57) + "..." else it }
+
+    /** null when there is nothing to store. */
+    fun draft(): Draft? {
+        val s = span
+        return when (piece.topic) {
+            Topic.SLEEP -> if (s == null) null else Draft.Sleep(SleepCorrection(night!!, s.first, s.second), recorded.daily[night!!]?.sleep)
+            Topic.WORKOUT -> if (s == null) null else Draft.Exercise(LoggedWorkout(s.first, s.second, workoutName()))
+            else -> Draft.Journal(JournalEntry(moment!!, piece.topic.journal ?: JournalKind.NOTE, value!!, piece.text.trim().ifEmpty { null }))
+        }
+    }
+
+    /** Something to compare with what was measured, also a night that stays as the app has it. */
+    fun told(): Moments.Told? {
+        // When it was is often clear while how much is still open.
+        if (next() != null) return moment?.let { Moments.Told(Draft.Journal(JournalEntry(it, piece.topic.journal ?: JournalKind.NOTE, value ?: 0.0, piece.text.trim())), piece.start != null, false) }
+        val kept = night?.let { n -> recorded.daily[n]?.sleep?.let { Draft.Sleep(SleepCorrection(n, it.startMs, it.endMs), it) } }
+        return (draft() ?: kept)?.let { Moments.Told(it, piece.start != null) }
+    }
+
+    fun describe(): String = "${piece.topic.name.lowercase()}: \"${shortText()}\"${moment?.let { " at ${clock.show(it)}" }.orEmpty()}${span?.let { " ${show(it)}" }.orEmpty()}"
+
+    companion object {
+        /** "Around 1 am" and 1:25 are the same night to a person. */
+        const val CLOSE_MS = 30 * 60_000L
+        private const val MAX_WORKOUT_MS = 8 * 3_600_000L
+        private val DATE = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
+        val YES = Regex("^\\W*(yes|yeah|yep|yup|ya|correct|right|exactly|sure|that's right|it was|true)\\b", RegexOption.IGNORE_CASE)
+        val NO = Regex("^\\W*(no|nope|nah|wrong|something else|not)\\b", RegexOption.IGNORE_CASE)
+        private val DRINK = Regex("\\b(coffee|espresso|latte|cappuccino|tea|chai|matcha|energy drink|red ?bull)s?\\b", RegexOption.IGNORE_CASE)
+        private val REGULAR = Regex("\\b(?:normal|regular|usual|standard|ordinary)\\b", RegexOption.IGNORE_CASE)
+        private val SEVERAL = Regex("\\b(two|three|four|five|couple|few|double|\\d+)\\s+(?:\\w+\\s+)?(coffee|espresso|latte|cappuccino|tea|chai|matcha|energy drink|red ?bull)s?\\b", RegexOption.IGNORE_CASE)
+        /** The one kind of drink in [text], in one form. null for several, whose amount says little about the next one. */
+        fun drink(text: String): String? = if (SEVERAL.containsMatchIn(text)) null else DRINK.findAll(text).map { it.groupValues[1].lowercase().replace(" ", "") }.distinct().singleOrNull()
+        private val NONE = Regex("\\b(no|didn't|did not|without|zero|haven't|have not|skipped)\\b", RegexOption.IGNORE_CASE)
+        private const val N = "(\\d+(?:\\.\\d)?|an?|one|two|three|four|five|six)"
+        private val MG = Regex("(\\d+)\\s*mg", RegexOption.IGNORE_CASE)
+        private val DRINKS = Regex("\\b$N\\s+(?:\\w+\\s+)?(?:beers?|drinks?|shots?|cocktails?|whiske?ys?|vodkas?|gins?)\\b|\\b$N\\s+glass(?:es)?\\s+of\\s+wine", RegexOption.IGNORE_CASE)
+        private val RATED = Regex("\\b([1-5])\\s*(?:/|out of)\\s*5\\b|\\b(?:focus|mood|energy|stress|soreness)(?:\\s+(?:was|is|level|at|around|about|like))*\\s+([1-5])(?![\\d:./]|\\s*(?:am|pm|out|h))", RegexOption.IGNORE_CASE)
+        private val WORDS = mapOf("a" to 1.0, "an" to 1.0, "one" to 1.0, "two" to 2.0, "three" to 3.0, "four" to 4.0, "five" to 5.0, "six" to 6.0)
+        private fun number(s: String): Double? = WORDS[s.trim().lowercase()] ?: Regex("\\d+(?:\\.\\d+)?").find(s)?.value?.toDoubleOrNull()
+        private val NAMES = linkedMapOf("ran|run|jog" to "Run", "walk" to "Walk", "cycl|bike" to "Ride", "swam|swim" to "Swim", "yoga" to "Yoga", "pilates" to "Pilates",
+            "hik" to "Hike", "football" to "Football", "soccer" to "Soccer", "badminton" to "Badminton", "cricket" to "Cricket", "tennis" to "Tennis",
+            "basketball" to "Basketball", "weights|lift" to "Weights", "gym" to "Gym")
+    }
+}

@@ -1,0 +1,91 @@
+package com.openband.app.ui
+
+import android.content.Context
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+
+/** Goes up with every release that has something to show, together with the list in OpenBandApp. */
+internal const val NEWS = 6
+
+/** What the assistant started to send with each change, oldest first. The setup page says all of it. */
+internal val SENDS = listOf(
+    "What the assistant sends has changed. To compare your day with your band, it now also sends the results that fit what you tell it, such as your average heart rate around a time you mention. Your recordings still never leave this phone.",
+    "The assistant now remembers lasting things you tell it about yourself, such as your routine or a goal. The list is kept on this phone and goes to OpenRouter with every message. You can see and delete it in the AI setup.",
+)
+
+/** @param since the [NEWS] it came with, so that a person sees only what they have not closed yet */
+internal data class NewsItem(val since: Int, val title: String, val text: String, val onOpen: () -> Unit)
+
+/** What the person closed or chose. It is about this phone's screens, not health data, so it stays out of the store and backups. */
+internal class ScreenMemory(context: Context) {
+    private val saved = context.getSharedPreferences("screens", Context.MODE_PRIVATE)
+    /** The newest [NEWS] that was closed. */
+    val seen: Int get() = saved.getInt("news", 0)
+    fun close() = saved.edit().putInt("news", NEWS).apply()
+    /** How many of [SENDS] the person has read. */
+    var sendsRead: Int
+        get() = saved.getInt("sends", 0)
+        set(value) = saved.edit().putInt("sends", value).apply()
+    /** Titles, so that a new tile shows up by itself. */
+    var hiddenTiles: Set<String>
+        get() = saved.getStringSet("hidden tiles", null)?.toSet().orEmpty()
+        set(value) = saved.edit().putStringSet("hidden tiles", value).apply()
+    /** When this phone first had marks. Older taps can come from stopping the alarm, which the band's part leaves out since. */
+    fun marksFrom(now: Long): Long {
+        if (!saved.contains("marks from")) saved.edit().putLong("marks from", now).apply()
+        return saved.getLong("marks from", now)
+    }
+    var unit: WeightUnit
+        get() = if (saved.getString("weight", null) == WeightUnit.LB.word) WeightUnit.LB else WeightUnit.KG
+        set(value) = saved.edit().putString("weight", value.word).apply()
+}
+
+/** One line until the person opens it, so that the scores stay in sight. */
+@Composable
+internal fun NewsCard(items: List<NewsItem>, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    if (!open) {
+        Surface({ open = true }, modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = Field.effort, contentColor = Field.ink) {
+            Row(Modifier.padding(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (items.size == 1) "1 new thing" else "${items.size} new things", Modifier.weight(1f), style = Type.strong)
+                Text("Show", style = Type.strong)
+                GlyphButton(Glyph.CLOSE, "Close what's new", onClose, Field.ink)
+            }
+        }
+        return
+    }
+    Card(Field.effort, Field.ink, modifier) {
+        Text("What's new", Modifier.semantics { heading() }, style = Type.card)
+        items.forEachIndexed { i, item ->
+            if (i > 0) HorizontalDivider(color = Field.effortDeep)
+            Surface(item.onOpen, Modifier.fillMaxWidth().heightIn(min = 56.dp), color = Color.Transparent, contentColor = Field.ink) {
+                Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(item.title, style = Type.strong)
+                        Text(item.text, style = Type.small)
+                    }
+                    Text("Open", style = Type.strong)
+                }
+            }
+        }
+        Pill("Got it", Field.ink, Color.White, onClose, Modifier.padding(top = 8.dp))
+    }
+}

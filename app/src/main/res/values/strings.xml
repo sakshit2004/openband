@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">OpenBand</string>
+    <string name="widget_description">Recovery, sleep and strain of today</string>
+</resources>

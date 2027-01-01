@@ -1,0 +1,94 @@
+package com.openband.app.ai
+
+import com.openband.app.model.*
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.JsonObject
+
+internal val ZONE: ZoneId = ZoneId.of("America/Phoenix")
+internal fun at(text: String): Long = LocalDateTime.parse(text).atZone(ZONE).toInstant().toEpochMilli()
+
+/** All data here is made up. */
+internal class FakeStore(val days: List<DailyMetrics> = emptyList(), val exercise: List<Workout> = emptyList(), val beats: List<HeartSample> = emptyList()) : SampleStore, SleepCorrectionStore, WorkoutLogStore {
+    val journal = mutableListOf<JournalEntry>()
+    val corrections = mutableMapOf<LocalDate, SleepCorrection>()
+    val logged = mutableListOf<LoggedWorkout>()
+    var failWorkouts = false
+    private var ids = 0L
+    override suspend fun addJournalEntry(entry: JournalEntry) = (++ids).also { journal += entry.copy(id = it) }
+    override suspend fun deleteJournalEntry(id: Long) { journal.removeAll { it.id == id } }
+    override fun journal(startMs: Long, endMs: Long) = flowOf(journal.filter { it.timeMs in startMs until endMs })
+    override fun daily(from: LocalDate, to: LocalDate) = flowOf(days.filter { it.date in from..to })
+    override fun workouts(startMs: Long, endMs: Long) = flowOf(exercise.filter { it.startMs in startMs until endMs })
+    override suspend fun saveSleepCorrection(correction: SleepCorrection) { corrections[correction.date] = correction }
+    override suspend fun deleteSleepCorrection(date: LocalDate) { corrections.remove(date) }
+    override fun sleepCorrections(from: LocalDate, to: LocalDate) = flowOf(corrections.values.filter { it.date in from..to })
+    override suspend fun saveLoggedWorkout(workout: LoggedWorkout): Long {
+        require(!failWorkouts)
+        return (++ids).also { logged += workout.copy(id = it) }
+    }
+    override suspend fun deleteLoggedWorkout(id: Long) { logged.removeAll { it.id == id } }
+    override fun loggedWorkouts(startMs: Long, endMs: Long) = flowOf(logged.toList())
+    override fun runningWorkout() = flowOf(null)
+    override suspend fun addSamples(samples: List<HeartSample>) = TODO()
+    override suspend fun samples(startMs: Long, endMs: Long) = beats.filter { it.timeMs in startMs until endMs }
+    override fun latestSample(): Flow<HeartSample?> = TODO()
+    override suspend fun gaps(startMs: Long, endMs: Long) = TODO()
+    override suspend fun saveDaily(metrics: DailyMetrics) = TODO()
+    override suspend fun replaceWorkouts(startMs: Long, endMs: Long, workouts: List<Workout>) = TODO()
+    override fun profile() = flowOf(UserProfile())
+    override suspend fun saveProfile(profile: UserProfile) = TODO()
+    override suspend fun deleteEverything() = TODO()
+}
+
+/** One reading every 20 seconds of [from] until [to]. [bpm] gets the minute of the day. */
+internal fun beats(from: String, to: String, bpm: (Int) -> Int): List<HeartSample> = (at(from) until at(to) step 20_000L).map { t ->
+    val time = java.time.Instant.ofEpochMilli(t).atZone(ZONE)
+    val b = bpm(time.hour * 60 + time.minute)
+    HeartSample(t, b, listOf(60_000 / b, 60_000 / b + 12))
+}
+
+internal class FakePersonal : PersonalStore {
+    val rows = MutableStateFlow(emptyList<PersonalItem>())
+    private var ids = 0L
+    override suspend fun savePersonal(item: PersonalItem): Long = if (item.id == 0L) (++ids).also { rows.value += item.copy(id = it) } else item.id.also { rows.value = rows.value.map { r -> if (r.id == item.id) item else r } }
+    override suspend fun deletePersonal(id: Long) { rows.value = rows.value.filter { it.id != id } }
+    override fun personal(kind: String, startMs: Long, endMs: Long) = rows.map { l -> l.filter { it.kind == kind && it.timeMs in startMs until endMs } }
+}
+
+internal class FakeChat : ChatStore {
+    val rows = MutableStateFlow(emptyList<ChatRow>())
+    private var ids = 0L
+    override suspend fun addChat(row: ChatRow) = (++ids).also { id -> rows.value += row.copy(id = id) }
+    override suspend fun updateChat(id: Long, body: String) { rows.value = rows.value.map { if (it.id == id) it.copy(body = body) else it } }
+    override fun chat(latest: Int) = rows.map { it.takeLast(latest) }
+    override suspend fun clearChat() { rows.value = emptyList() }
+}
+
+/** Talks to the assistant and waits for each reply. */
+internal class Person(val chat: FakeChat = FakeChat(), scope: CoroutineScope, make: (ChatStore, CoroutineScope) -> OpenBandAssistant) {
+    val assistant = make(chat, scope)
+    suspend fun all() = assistant.messages(1000).first()
+    suspend fun last() = all().last()
+    suspend fun send(text: String): AssistantReply { assistant.reply(text); return last().reply!! }
+    suspend fun startOver() = assistant.clearChat()
+}
+
+internal class FakeModel(on: Boolean = false, val reply: (String, String) -> String = { _, _ -> error("not expected") }) : LanguageModel {
+    override val enabled = MutableStateFlow(on)
+    val sent = mutableListOf<String>()
+    override suspend fun enable(key: String) = KeyCheck.ACCEPTED.also { enabled.value = true }
+    override fun disable() { enabled.value = false }
+    override suspend fun generate(system: String, user: String, schema: JsonObject?): String { sent += user; return reply(system, user) }
+}
+
+internal fun night(date: String, from: String, to: String) = DailyMetrics(
+    LocalDate.parse(date), sleep = SleepSession(at(from), at(to), listOf(StageSpan(at(from), at(to), SleepStage.ASLEEP)), 0.9), coverage = 0.9,
+)

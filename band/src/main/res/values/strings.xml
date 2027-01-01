@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="band_channel_status">Recording status</string>
+    <string name="band_channel_alerts">Recording interrupted</string>
+    <string name="band_recording">Recording heart rate</string>
+    <string name="band_connected">Connected</string>
+    <string name="band_connected_battery">Connected, band battery %1$d%%</string>
+    <string name="band_no_signal">Connected, but no heart rate. Is the band on your wrist?</string>
+    <string name="band_connecting">Connecting to your band</string>
+    <string name="band_searching">Lost your band. Reconnecting when it is in range.</string>
+    <string name="band_bluetooth_off">Paused. Turn Bluetooth on to continue.</string>
+    <string name="band_no_permission">Paused. Bluetooth permission is needed.</string>
+    <string name="band_needs_pairing">Your band needs pairing again. Open the app.</string>
+    <string name="band_interrupted">Recording stopped</string>
+    <string name="band_interrupted_detail">Android stopped it in the background. Open the app to continue.</string>
+    <string name="band_channel_alarm_buzz">Wake alarm on the band</string>
+    <string name="band_channel_alarm_sound">Wake alarm on the phone</string>
+    <string name="band_alarm">Wake alarm</string>
+    <string name="band_alarm_detail">Tap your band or press Stop.</string>
+    <string name="band_alarm_stop">Stop</string>
+</resources>
