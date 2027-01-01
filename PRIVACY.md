@@ -13,8 +13,9 @@ storage on your phone, and Android's cloud backup is turned off for it.
 | Your speech | Your phone's speech service | Only if you allow online recognition. Otherwise speech is turned into text on the phone |
 | Sleep, workouts and heart rate | Health Connect, on your phone | Only for the kinds you turn on |
 
-With your permission, the app also reads steps, weight, blood pressure and glucose from Health Connect. Those values stay
-on the phone, except what the table says about the assistant.
+With your permission, the app also reads steps, weight, blood pressure and glucose from Health Connect. Blood pressure and
+glucose stay on the phone. Steps go to the assistant's provider as the table says, and your weight only when you ask about
+weight.
 
 The OpenRouter key is stored on the phone and sent only to OpenRouter.
 
