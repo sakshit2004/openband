@@ -7,6 +7,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
+import android.view.inspector.WindowInspector
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -111,7 +112,8 @@ class ScreensWithRealScoresTest {
 
     private inner class Phone(place: Place = Place.TODAY) {
         private val controller = Robolectric.buildActivity(MainActivity::class.java, PhoneReminders.openAt(app, place)).setup().also { settle() }
-        private val nodes get() = roots(controller.get().window.decorView).flatMap { it.semanticsOwner.rootSemanticsNode.all() }
+        /** The sheet over the page, which is a window of its own, before the page. */
+        private val nodes get() = (WindowInspector.getGlobalWindowViews().reversed() + controller.get().window.decorView).distinct().flatMap(::roots).flatMap { it.semanticsOwner.rootSemanticsNode.all() }
         fun texts() = nodes.flatMap { it.words() }
 
         fun tap(label: String) {
@@ -120,6 +122,9 @@ class ScreensWithRealScoresTest {
             node!!.config[SemanticsActions.OnClick].action!!()
             settle()
         }
+
+        /** Opens a page by its row in the list of everything. */
+        fun go(label: String) { tap("Everything else"); tap(label) }
 
         /** Draws the whole page, by scrolling down in steps. */
         fun look(name: String): List<String> {
@@ -146,16 +151,16 @@ class ScreensWithRealScoresTest {
         fun look(name: String) { seen[name] = phone.look("$prefix-$name") }
         phone.tap("Look at past days")
         look("today")
-        phone.tap("Sleep tonight"); look("sleep-tonight"); phone.tap("Back")
-        phone.tap("Health"); look("health")
+        phone.go("Sleep tonight"); look("sleep-tonight"); phone.tap("Back")
+        phone.go("Health"); look("health")
         phone.tap(STRESS_NOTE.first { it in phone.texts() }); look("stress"); phone.tap("Back")
-        phone.tap("Fitness"); look("fitness"); phone.tap("Back")
-        phone.tap("Reports"); look("report"); phone.tap("Back")
-        phone.tap(phone.texts().first { it == "Energy" }); look("energy"); phone.tap("Back")
-        phone.tap("Strain"); look("strain")
-        phone.tap("Training load"); look("load"); phone.tap("Back")
-        phone.tap("Today"); phone.tap("Your day"); look("timeline"); phone.tap("Back")
-        phone.tap("Sleep"); look("sleep")
+        phone.go("Fitness"); look("fitness"); phone.tap("Back")
+        phone.go("Your week"); look("report"); phone.tap("Back")
+        phone.go("Energy"); look("energy"); phone.tap("Back")
+        phone.go("Strain"); look("strain")
+        phone.go("Training load"); look("load"); phone.tap("Back")
+        phone.go("Your day"); look("timeline"); phone.tap("Back")
+        phone.go("Sleep"); look("sleep")
         phone.close()
         return seen
     }
@@ -189,12 +194,12 @@ class ScreensWithRealScoresTest {
         val seen = mutableMapOf<String, List<String>>()
         fun look(name: String) { seen[name] = phone.look("$prefix-$name") }
         phone.tap("Look at past days")
-        phone.tap("Steps"); look("steps"); phone.tap("Back")
-        phone.tap("Strength log"); look("strength"); phone.tap("Back")
-        phone.tap("Health"); phone.tap("Whoop history"); look("import"); phone.tap("See it in trends"); look("trends"); phone.tap("Back")
-        phone.tap("Reports"); look("report"); phone.tap("Back")
-        phone.tap("Sleep"); phone.tap("Day before"); look("sleep"); phone.tap("Strain"); phone.tap("Day before"); look("strain")
-        phone.tap("AI"); phone.tap("AI setup"); look("remembered")
+        phone.go("Steps"); look("steps"); phone.tap("Back")
+        phone.go("Strength log"); look("strength"); phone.tap("Back")
+        phone.go("Whoop history"); look("import"); phone.tap("See it in trends"); look("trends"); phone.tap("Back")
+        phone.go("Your week"); look("report"); phone.tap("Back")
+        phone.go("Sleep"); phone.tap("Day before"); look("sleep"); phone.go("Strain"); phone.tap("Day before"); look("strain")
+        phone.go("AI setup"); look("remembered")
         phone.close()
         return seen
     }
@@ -213,18 +218,18 @@ class ScreensWithRealScoresTest {
         val seen = mutableMapOf<String, List<String>>()
         fun look(name: String) { seen[name] = phone.look("$prefix-$name") }
         phone.tap("Look at past days")
-        phone.tap("Goals and habits"); phone.tap("Yes"); look("plans")
+        phone.go("Goals and habits"); phone.tap("Yes"); look("plans")
         assertEquals(listOf(HabitAnswer(habit, today, true)), runBlocking { app.plans.habitAnswers(monday, today).first() })
         phone.tap("Start resting today"); phone.tap("Keep these days out of what is usual for you"); look("rest")
         assertEquals(listOf(RestPeriod(today, null, true)), runBlocking { app.plans.rests().first() }.map { it.copy(id = 0) })
-        phone.tap("Back"); phone.tap("Strain"); look("strain-rest"); phone.tap("Today")
-        phone.tap("Goals and habits"); phone.tap("Remove"); phone.tap("Back")
+        phone.tap("Back"); phone.go("Strain"); look("strain-rest")
+        phone.go("Goals and habits"); phone.tap("Remove"); phone.tap("Back")
         assertTrue(runBlocking { app.plans.rests().first() }.isEmpty())
-        phone.tap("Water")
+        phone.go("Water")
         repeat(2) { phone.tap(phone.texts().first { it.startsWith("Glass") }) }
         look("water")
         phone.tap(phone.texts().first { it.startsWith("Delete ") }); look("water-less"); phone.tap("Back")
-        phone.tap("Weight"); look("weight"); phone.close()
+        phone.go("Weight"); look("weight"); phone.close()
         Phone(Place.SLEEP_NEED).run { tap("Look at past days"); seen["opened"] = texts(); close() }
         return seen
     }
@@ -252,13 +257,13 @@ class ScreensWithRealScoresTest {
         val seen = mutableMapOf<String, List<String>>()
         fun look(name: String) { seen[name] = phone.look("$prefix-$name") }
         phone.tap("Look at past days")
-        phone.tap("Calories"); look("calories"); phone.tap("Back")
-        phone.tap("Body clock"); look("clock"); phone.tap("Back")
-        phone.tap("Phone before bed"); look("bed"); phone.tap("Back")
-        phone.tap("Your day"); look("day"); phone.tap("Back")
-        phone.tap("Health"); phone.tap("Export"); look("export"); phone.tap("Back")
-        phone.tap("Health Connect"); look("links"); phone.tap("Back")
-        phone.tap("Strain"); look("strain")
+        phone.go("Calories"); look("calories"); phone.tap("Back")
+        phone.go("Body clock"); look("clock"); phone.tap("Back")
+        phone.go("Phone before bed"); look("bed"); phone.tap("Back")
+        phone.go("Your day"); look("day"); phone.tap("Back")
+        phone.go("Export"); look("export"); phone.tap("Back")
+        phone.go("Health Connect"); look("links"); phone.tap("Back")
+        phone.go("Strain"); look("strain")
         phone.close()
         return seen
     }
@@ -282,10 +287,10 @@ class ScreensWithRealScoresTest {
         phone.tap("Look at past days"); look("medicine"); phone.tap("Taken")
         assertEquals(listOf(DoseAnswer(medicine, today, java.time.LocalTime.MIDNIGHT, true)), runBlocking { app.medicines.doses(today, today).first() })
         phone.tap("Back"); look("today")
-        phone.tap("Food"); look("food"); phone.tap("Back")
+        phone.go("Food"); look("food"); phone.tap("Back")
         app.cycle.setOn(true); settle()
-        phone.tap("Cycle log"); look("cycle"); phone.tap("Back")
-        phone.tap("Strain"); phone.tap("Training"); look("training"); phone.tap("Start Push"); look("workout")
+        phone.go("Cycle log"); look("cycle"); phone.tap("Back")
+        phone.go("Training"); look("training"); phone.tap("Start Push"); look("workout")
         val running = runBlocking { app.workoutLog.runningWorkout().first()!! }
         val lifts = app.band.store as StrengthStore
         assertEquals("Push", runBlocking { app.training.routineOf(running.id).first() }?.name)

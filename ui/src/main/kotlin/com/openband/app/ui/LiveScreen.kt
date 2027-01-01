@@ -42,8 +42,8 @@ internal fun LiveScreen(live: LiveData?, band: BandState, zone: ZoneId, onBack: 
                 }
                 Card(Color.White, Field.ink, Modifier.padding(top = 24.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Figure("Variability", live?.hrvMs?.let { "${whole(it)} ms" } ?: NONE, null, Modifier.weight(1f), Color(0xFF6B4A4E))
-                        Figure("Stress", live?.stress?.let { "${decimal(it)} of 3" } ?: NONE, null, Modifier.weight(1f), Color(0xFF6B4A4E))
+                        Figure("Variability", live?.hrvMs?.let { "${whole(it)} ms" } ?: NONE, null, Modifier.weight(1f), Color(0xFF4A4A4A))
+                        Figure("Stress", live?.stress?.let { "${decimal(it)} of 3" } ?: NONE, null, Modifier.weight(1f), Color(0xFF4A4A4A))
                     }
                     val note = when {
                         live == null || live.bpm == null -> null

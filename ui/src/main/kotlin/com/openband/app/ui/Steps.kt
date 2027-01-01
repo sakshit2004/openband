@@ -136,7 +136,7 @@ internal fun Bars(values: List<Int?>, height: Dp, description: String, modifier:
                 v == null -> drawCircle(ground, 2.dp.toPx(), Offset(x + (slot - gap) / 2, floor + 3.dp.toPx()))
                 v > 0 -> {
                     val tall = tall(size, v)
-                    drawRoundRect(colour, Offset(x, floor - tall), Size(slot - gap, tall), CornerRadius(minOf(4.dp.toPx(), (slot - gap) / 2)))
+                    drawRoundRect(colour, Offset(x, floor - tall), Size(slot - gap, tall), CornerRadius.Zero)
                 }
             }
         }

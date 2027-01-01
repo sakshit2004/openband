@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
@@ -28,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -181,7 +181,7 @@ private fun CycleCalendar(month: LocalDate, days: Map<LocalDate, CycleDay>, next
                         val said = listOfNotNull(date.show("EEE d MMM"), day?.bleeding?.let { "${it.word.lowercase()} bleeding" }, "symptoms".takeIf { !day?.symptoms.isNullOrEmpty() }, "next start likely".takeIf { likely }, "chosen".takeIf { chosen })
                         Surface(
                             { onPick(date) }, Modifier.weight(1f).padding(1.dp).heightIn(min = 52.dp).semantics { contentDescription = said.joinToString() }, enabled = date <= today,
-                            shape = RoundedCornerShape(16.dp), color = if (chosen) palette.strong else if (day?.bleeding != null) Field.heart else Color.Transparent,
+                            shape = RectangleShape, color = if (chosen) palette.strong else if (day?.bleeding != null) Field.heart else Color.Transparent,
                             contentColor = if (chosen) palette.onStrong else if (day?.bleeding != null) Field.ink else if (date > today) palette.muted else palette.ink,
                             border = if (likely) BorderStroke(1.5.dp, Field.heartDeep) else null,
                         ) {

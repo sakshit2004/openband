@@ -75,7 +75,7 @@ internal fun StrainScreen(day: DayData?, history: List<DailyMetrics>, zone: Zone
                 if (needsProfile) Pill("Add it", Field.ink, Color.White, onProfile, Modifier.padding(top = 12.dp))
                 if (strain != null) {
                     Canvas(Modifier.fillMaxWidth().padding(top = 20.dp).height(14.dp).semantics { contentDescription = "${decimal(strain)} out of 21" + if (target != null) ", aim for ${decimal(target.low)} to ${decimal(target.high)}" else "" }) {
-                        val r = CornerRadius(size.height / 2)
+                        val r = CornerRadius.Zero
                         drawRoundRect(Field.effortDeep, cornerRadius = r)
                         drawRoundRect(Field.ink, size = Size((size.width * strain / 21).toFloat().coerceIn(size.height, size.width), size.height), cornerRadius = r)
                         if (day.isToday && target != null) listOf(target.low, target.high).forEach { edge ->

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
@@ -33,6 +32,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -64,7 +64,7 @@ internal fun ZoneBars(time: ZoneTime, limits: HeartZones?, modifier: Modifier = 
                     Text(duration(ms), Modifier.alignByBaseline(), style = Type.strong)
                 }
                 Canvas(Modifier.fillMaxWidth().padding(top = 4.dp).height(12.dp)) {
-                    val r = CornerRadius(4.dp.toPx())
+                    val r = CornerRadius.Zero
                     drawRoundRect(palette.panel, cornerRadius = r)
                     if (ms > 0) drawRoundRect(zoneColours[zone - 1], size = Size((size.width * ms / longest).coerceAtLeast(4.dp.toPx()), size.height), cornerRadius = r)
                 }
@@ -120,7 +120,7 @@ private fun ticking(now: () -> Long, everyMs: Long): Long {
 @Composable
 internal fun RunningRow(workout: LoggedWorkout, now: () -> Long, onOpen: () -> Unit, onFinishLate: () -> Unit, modifier: Modifier = Modifier) {
     val nowMs = ticking(now, 10_000)
-    Surface(onOpen, modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = Field.effort, contentColor = Field.ink) {
+    Surface(onOpen, modifier.fillMaxWidth(), shape = RectangleShape, color = Field.effort, contentColor = Field.ink) {
         val ranMs = (nowMs - workout.startMs).coerceAtLeast(0)
         val forgotten = ranMs > FORGOTTEN_MS
         Column(Modifier.padding(18.dp)) {
@@ -192,7 +192,7 @@ private fun ZoneStrip(zone: Int?, modifier: Modifier) = Canvas(modifier.fillMaxW
     for (i in 1..HEART_ZONES) {
         val on = i == zone
         val height = if (on) size.height else 20.dp.toPx()
-        drawRoundRect(if (on) Field.ink else Field.effortDeep, Offset((i - 1) * (width + gap), size.height - height), Size(width, height), CornerRadius(8.dp.toPx()))
+        drawRoundRect(if (on) Field.ink else Field.effortDeep, Offset((i - 1) * (width + gap), size.height - height), Size(width, height), CornerRadius.Zero)
     }
 }
 
@@ -249,7 +249,7 @@ internal fun EditWorkoutSheet(type: String?, startMs: Long, endMs: Long, nowMs: 
 @Composable
 internal fun TimeButton(label: String, time: LocalTime?, modifier: Modifier, onClick: () -> Unit) {
     val palette = LocalPalette.current
-    Surface(onClick, modifier, shape = RoundedCornerShape(20.dp), color = palette.panel, contentColor = palette.ink) {
+    Surface(onClick, modifier, shape = RectangleShape, border = edge(), color = palette.panel, contentColor = palette.ink) {
         Column(Modifier.padding(16.dp)) {
             Text(label, style = Type.small, color = palette.muted)
             Text(time?.show() ?: "Set", style = Type.number)
