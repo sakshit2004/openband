@@ -79,7 +79,7 @@ internal fun weightChange(entries: List<Measurement>, unit: WeightUnit, zone: Zo
 /** @param entries the last days, oldest first */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun WaterScreen(entries: List<Measurement>, today: LocalDate, zone: ZoneId, onAdd: (Int) -> Unit, onDelete: (Measurement) -> Unit, onBack: () -> Unit) {
+internal fun WaterScreen(entries: List<Measurement>, today: LocalDate, zone: ZoneId, onAdd: (Int) -> Unit, onDelete: (Measurement) -> Unit, /** null without an assistant. */ onTell: (() -> Unit)?, onBack: () -> Unit) {
     val palette = LocalPalette.current
     val days = waterDays(entries, zone)
     val mine = entries.filter { it.day(zone) == today }
@@ -95,6 +95,7 @@ internal fun WaterScreen(entries: List<Measurement>, today: LocalDate, zone: Zon
                 }
                 FlowRow(Modifier.padding(top = 16.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
                     waterAmounts.forEach { (name, ml) -> Pill("$name, ${waterText(ml.toDouble())}", Field.trendInk, Color.White, { onAdd(ml) }) }
+                    if (onTell != null) Pill("Tell the assistant", Color.Transparent, Field.trendInk, onTell, border = Field.trendInk)
                 }
             }
         }
@@ -151,8 +152,9 @@ internal fun EntryRow(label: String, value: String, delete: String, onDelete: ()
     HorizontalDivider(color = palette.rule)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun WeightScreen(entries: List<Measurement>, unit: WeightUnit, today: LocalDate, zone: ZoneId, onAdd: () -> Unit, onDelete: (Measurement) -> Unit, onBack: () -> Unit) {
+internal fun WeightScreen(entries: List<Measurement>, unit: WeightUnit, today: LocalDate, zone: ZoneId, onAdd: () -> Unit, onDelete: (Measurement) -> Unit, onTell: (() -> Unit)?, onBack: () -> Unit) {
     val palette = LocalPalette.current
     Screen(palette.surface) {
         ColourField(Field.trend, Field.trendInk) {
@@ -161,7 +163,7 @@ internal fun WeightScreen(entries: List<Measurement>, unit: WeightUnit, today: L
                 val last = entries.lastOrNull()
                 if (last == null) {
                     Text("Log your weight now and then.", Modifier.semantics { heading() }, style = Type.headline)
-                    Text("A line then shows where it is going. It is kept on this phone.", Modifier.padding(top = 10.dp), style = Type.lead)
+                    Text("A line then shows where it is going. It is kept on this phone. If the assistant is on, your weight goes along only when it fits what you write.", Modifier.padding(top = 10.dp), style = Type.lead)
                 } else {
                     Text(weightText(last.value, unit), Modifier.semantics { heading() }, style = Type.hero)
                     Text("on ${last.day(zone).show("EEE d MMM yyyy")}. " + (weightChange(entries, unit, zone)?.let { "$it." } ?: "A comparison needs two weeks between entries."), style = Type.lead)
@@ -178,7 +180,10 @@ internal fun WeightScreen(entries: List<Measurement>, unit: WeightUnit, today: L
                         }
                     }
                 }
-                Pill("Add your weight", Field.trendInk, Color.White, onAdd, Modifier.padding(top = 16.dp))
+                FlowRow(Modifier.padding(top = 16.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+                    Pill("Add your weight", Field.trendInk, Color.White, onAdd)
+                    if (onTell != null) Pill("Tell the assistant", Color.Transparent, Field.trendInk, onTell, border = Field.trendInk)
+                }
             }
         }
         if (entries.isNotEmpty()) Column(Modifier.padding(horizontal = Gutter)) {

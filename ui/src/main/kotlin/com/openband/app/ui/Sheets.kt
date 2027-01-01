@@ -155,7 +155,7 @@ internal fun ProfileSheet(
 
     Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(start = Gutter, end = Gutter, bottom = 24.dp)) {
         SheetTitle("About you", onClose)
-        Text("Strain and heart rate zones need your birth year or highest heart rate. Sleep is compared with the hours you need. Calories also need your sex and weight, and get closer with your height. Leave out anything you would rather not give. It is all kept on this phone.", color = palette.muted)
+        Text("Strain and heart rate zones need your birth year or highest heart rate. Sleep is compared with the hours you need. Calories also need your sex and weight, and get closer with your height. Leave out anything you would rather not give. It is all kept on this phone. If the assistant is on, your weight goes along only when it fits what you write.", color = palette.muted)
         Entry("Year you were born", year, yearV) { year = it }
         Text("Sex", Modifier.padding(top = 16.dp, bottom = 8.dp), style = Type.strong)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -721,6 +721,7 @@ internal fun OpenBandApp(
     var seenNews by rememberSaveable { mutableIntStateOf(opening.news?.let { if (it) 0 else NEWS } ?: memory.seen) }
     val news = listOfNotNull(
         NewsItem(7, "Touch any graph", "Tap it or slide along it to see the value and time at that point.") { daysBack = 0; page = Page.TIMELINE },
+        assistant?.let { NewsItem(7, "Tell it once, and it is logged", "Food, water, weight, workouts and sleep. The assistant fills them in, and you can undo it.") { tab = Tab.AI } },
         trainingEntry?.let { NewsItem(6, "Training plans and routines", "Start running, get stronger, or make your own plan.", it.onOpen) },
         foodEntry?.let { NewsItem(6, "Food", "What you ate, with calories and protein if you want.", it.onOpen) },
         medicineEntry?.let { NewsItem(6, "Medicine", "Your list, reminders, and what you took.", it.onOpen) },
@@ -754,14 +755,15 @@ internal fun OpenBandApp(
         WorkoutActions(running, now, { sheet = Sheet.START_WORKOUT }, { page = Page.RUNNING }, finishLate) { item -> editing = item; sheet = Sheet.EDIT_WORKOUT }
     }
     val open: Page? = page
+    val tell: (() -> Unit)? = if (assistant == null) null else ({ addingFood = false; daysBack = 0; page = null; tab = Tab.AI })
     if (open != null) StatusBarIcons(light = open == Page.BODY_CLOCK)
     Box(Modifier.fillMaxSize()) {
         if (open == Page.PLAN && planActions != null) PlanScreen(planned, DayFacts(rows.associateBy { it.date }, stepDays(stepHours, zone), workoutDays), today, planActions, closePage)
-        else if (open == Page.WATER) WaterScreen(drunk, today, zone, addWater, remove, closePage)
-        else if (open == Page.WEIGHT) WeightScreen(weights, unit, today, zone, { sheet = Sheet.WEIGHT }, remove, closePage)
+        else if (open == Page.WATER) WaterScreen(drunk, today, zone, addWater, remove, tell, closePage)
+        else if (open == Page.WEIGHT) WeightScreen(weights, unit, today, zone, { sheet = Sheet.WEIGHT }, remove, tell, closePage)
         else if (open == Page.READINGS) ReadingsScreen(given, zone, { page = Page.HEALTH_CONNECT }, { removeAll(it, "Reading deleted") }, closePage)
         else if (open == Page.BODY_CLOCK) BodyClockScreen(clock, usualNights, journal, zone, today, trip, tripPlan, away, if (plans == null) null else ({ sheet = Sheet.TRIP }), { keepTrip(null) }, closePage)
-        else if (open == Page.FOOD && foods != null) FoodRoute(foods, scope, snackbar, shownDate, today, zone, now, addingFood, { addingFood = it }, { page = Page.CALORIES }, onDate) { addingFood = false; daysBack = 0; page = null }
+        else if (open == Page.FOOD && foods != null) FoodRoute(foods, scope, snackbar, shownDate, today, zone, now, addingFood, { addingFood = it }, tell, { page = Page.CALORIES }, onDate) { addingFood = false; daysBack = 0; page = null }
         else if (open == Page.MEDICINE && medicines != null) {
             val answers by remember(medicines, shownDate) { medicines.doses(shownDate.minusDays(13), shownDate) }.collectAsStateWithLifecycle(emptyList())
             val settings = reminders?.settings?.collectAsStateWithLifecycle()?.value
@@ -826,7 +828,7 @@ internal fun OpenBandApp(
                     { sheet = Sheet.PROFILE }, onDate,
                 )
             }
-            Tab.AI -> assistant?.let { ChatScreen(it, voice, composer, scope, now, zone, SENDS.getOrNull(sendsRead), { readSends(sendsRead + 1) }) { page = Page.AI_SETUP } }
+            Tab.AI -> assistant?.let { ChatScreen(it, voice, composer, scope, now, zone, unit, SENDS.getOrNull(sendsRead), { readSends(sendsRead + 1) }) { page = Page.AI_SETUP } }
             Tab.HEALTH -> HealthTab(
                 readings, stressPoints(source, engine, todayData, usualRows).orEmpty(), stressEntry, fitnessEntry,
                 onMonitor = { page = Page.HEALTH },

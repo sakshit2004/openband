@@ -66,7 +66,7 @@ internal fun foodNumbers(numbers: FoodNumbers?): String? {
         numbers.carbsG?.let { "${plain(it)} g carbs" },
         numbers.fatG?.let { "${plain(it)} g fat" },
     )
-    return if (parts.isEmpty()) null else parts.joinToString() + if (numbers.from == NumbersFrom.ESTIMATE) ". An estimate" else ""
+    return if (parts.isEmpty()) null else if (numbers.from == NumbersFrom.ESTIMATE) "About ${parts.joinToString()}. An estimate" else parts.joinToString()
 }
 
 private fun meals(n: Int) = "$n ${if (n == 1) "meal" else "meals"}"
@@ -111,13 +111,13 @@ internal fun PageSheet(onClose: () -> Unit, content: @Composable ColumnScope.() 
 @Composable
 internal fun FoodRoute(
     log: FoodLog, scope: CoroutineScope, snackbar: SnackbarHostState, date: LocalDate, today: LocalDate, zone: ZoneId, now: () -> Long,
-    adding: Boolean, onAdding: (Boolean) -> Unit, onBurned: () -> Unit, onDate: (LocalDate) -> Unit, onBack: () -> Unit,
+    adding: Boolean, onAdding: (Boolean) -> Unit, /** null without an assistant. */ onTell: (() -> Unit)?, onBurned: () -> Unit, onDate: (LocalDate) -> Unit, onBack: () -> Unit,
 ) {
     val entries by remember(log, date, zone) {
         log.foods(date.minusDays(FOOD_DAYS - 1).atStartOfDay(zone).toInstant().toEpochMilli(), date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
     }.collectAsStateWithLifecycle(null)
     var changing by remember { mutableStateOf<FoodEntry?>(null) }
-    FoodScreen(entries, date, today, zone, { onAdding(true) }, { changing = it }, onBurned, onDate, onBack)
+    FoodScreen(entries, date, today, zone, { onAdding(true) }, { changing = it }, onTell, onBurned, onDate, onBack)
     val stored = changing
     if (adding || stored != null) {
         val close = { onAdding(false); changing = null }
@@ -138,8 +138,9 @@ internal fun FoodRoute(
 }
 
 /** @param entries up to [FOOD_DAYS] ending with [date], oldest first; null while they are being read */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun FoodScreen(entries: List<FoodEntry>?, date: LocalDate, today: LocalDate, zone: ZoneId, onAdd: () -> Unit, onOpen: (FoodEntry) -> Unit, onBurned: () -> Unit, onDate: (LocalDate) -> Unit, onBack: () -> Unit) {
+internal fun FoodScreen(entries: List<FoodEntry>?, date: LocalDate, today: LocalDate, zone: ZoneId, onAdd: () -> Unit, onOpen: (FoodEntry) -> Unit, onTell: (() -> Unit)?, onBurned: () -> Unit, onDate: (LocalDate) -> Unit, onBack: () -> Unit) {
     val palette = LocalPalette.current
     val days = entries.orEmpty().groupBy { dayOf(it.timeMs, zone) }
     val mine = days[date].orEmpty()
@@ -157,7 +158,7 @@ internal fun FoodScreen(entries: List<FoodEntry>?, date: LocalDate, today: Local
                     sumNote(kcal, mine)?.let { Text(it, Modifier.padding(top = 8.dp)) }
                 } else {
                     Text(if (entries == null) "" else if (mine.isEmpty()) "Nothing logged${if (date == today) " today" else ""}." else "${meals(mine.size)}, no calories given.", Modifier.semantics { heading() }, style = Type.headline)
-                    if (entries != null) Text("Write what you had in your own words. Numbers are optional.", Modifier.padding(top = 10.dp), style = Type.lead)
+                    if (entries != null) Text(if (onTell != null) "Tell the assistant what you had, and it fills this in for you." else "Write what you had in your own words. Numbers are optional.", Modifier.padding(top = 10.dp), style = Type.lead)
                 }
                 val others = listOf("Protein" to mine.sumOf(FoodNumbers::proteinG), "Carbs" to mine.sumOf(FoodNumbers::carbsG), "Fat" to mine.sumOf(FoodNumbers::fatG))
                 if (others.any { it.second.sum != null }) Row(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(12.dp)) {
@@ -165,7 +166,11 @@ internal fun FoodScreen(entries: List<FoodEntry>?, date: LocalDate, today: Local
                         Figure(name, n.sum?.let { "${it.roundToInt()} g" } ?: NONE, if (n.sum == null) "Not given" else if (n.missing > 0) "At least" else null, Modifier.weight(1f), muted = Field.ink)
                     }
                 }
-                Pill("Add food or a drink", Field.ink, Color.White, onAdd, Modifier.padding(top = 16.dp))
+                if (onTell == null) Pill("Add food or a drink", Field.ink, Color.White, onAdd, Modifier.padding(top = 16.dp))
+                else FlowRow(Modifier.padding(top = 16.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+                    Pill("Tell the assistant", Field.ink, Color.White, onTell)
+                    Pill("Type it in yourself", Color.Transparent, Field.ink, onAdd, border = Field.ink)
+                }
             }
         }
         Column(Modifier.padding(horizontal = Gutter)) {

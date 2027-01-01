@@ -132,7 +132,7 @@ internal class Composer(text: String = "", online: Boolean = false) {
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalCoroutinesApi::class)
 @Composable
-internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Composer, scope: CoroutineScope, now: () -> Long, zone: ZoneId, /** The next thing it began to send that the person has not read about, one at a time so that none is overlooked. */ newSends: String?, onSendsRead: () -> Unit, onSetup: () -> Unit) {
+internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Composer, scope: CoroutineScope, now: () -> Long, zone: ZoneId, unit: WeightUnit, /** The next thing it began to send that the person has not read about, one at a time so that none is overlooked. */ newSends: String?, onSendsRead: () -> Unit, onSetup: () -> Unit) {
     val palette = LocalPalette.current
     val enabled by assistant.enabled.collectAsStateWithLifecycle()
     val answering by assistant.answering.collectAsStateWithLifecycle()
@@ -200,8 +200,8 @@ internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Comp
                                 m.said?.let { Said(it, Modifier.align(Alignment.CenterEnd)) }
                                 m.reply?.let { reply ->
                                     ReplyBlock(
-                                        reply, m.drafts, m.id == newest, storing != null, failed[m.id], now(), zone, assistant::send,
-                                        onLeaveOut = { scope.launch { assistant.leaveOut(m.id, it) } },
+                                        reply, m.drafts, m.id == newest, storing != null, failed[m.id], now(), zone, unit, enabled, assistant::send,
+                                        onLeaveOut = { store(m.id, "") { assistant.leaveOut(m.id, it); true } },
                                         onSave = { store(m.id, "This could not be saved. Nothing was stored.") { assistant.save(m.id) } },
                                         onUndo = { store(m.id, "This could not be taken back.") { assistant.undo(m.id) } },
                                         onSetup = onSetup,
@@ -393,7 +393,7 @@ private fun Welcome(enabled: Boolean, canTalk: Boolean, onAsk: (String) -> Unit,
     val palette = LocalPalette.current
     Column {
         Text("Tell me about your day", Modifier.semantics { heading() }, style = Type.headline)
-        Text((if (canTalk) "Tap the microphone and talk, or write it the way you would say it" else "Write it the way you would say it") + ", for example \"slept around 1 am, woke up 9, tired, had breakfast\". It becomes journal entries, sleep times and workouts. You see them before anything is saved.", Modifier.padding(top = 10.dp))
+        Text((if (canTalk) "Tap the microphone and talk, or write it the way you would say it" else "Write it the way you would say it") + ", for example \"slept around 1 am, woke up 9, tired, had breakfast\". Food, water, weight, sleep, workouts and how you feel are filled in for you. What is clear is saved right away, and you can undo it.", Modifier.padding(top = 10.dp))
         Text("Or ask about your data", Modifier.padding(top = 24.dp).semantics { heading() }, style = Type.card)
         FlowRow(Modifier.padding(top = 10.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
             questions.forEach { Pill(it, palette.panel, palette.ink, { onAsk(it) }) }
@@ -411,7 +411,7 @@ private fun Welcome(enabled: Boolean, canTalk: Boolean, onAsk: (String) -> Unit,
 /** Only the [last] reply can still be answered. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReplyBlock(reply: AssistantReply, state: DraftState, last: Boolean, busy: Boolean, failed: String?, nowMs: Long, zone: ZoneId, onChoose: (String) -> Unit, onLeaveOut: (Draft) -> Unit, onSave: () -> Unit, onUndo: () -> Unit, onSetup: () -> Unit) {
+private fun ReplyBlock(reply: AssistantReply, state: DraftState, last: Boolean, busy: Boolean, failed: String?, nowMs: Long, zone: ZoneId, unit: WeightUnit, enabled: Boolean, onChoose: (String) -> Unit, onLeaveOut: (Draft) -> Unit, onSave: () -> Unit, onUndo: () -> Unit, onSetup: () -> Unit) {
     val palette = LocalPalette.current
     Column(Modifier.fillMaxWidth()) {
         Text(reply.text, if (last) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier, style = Type.lead)
@@ -425,13 +425,16 @@ private fun ReplyBlock(reply: AssistantReply, state: DraftState, last: Boolean, 
         }
         if (state == DraftState.ASKING && reply.drafts.isNotEmpty()) Text("Understood so far", Modifier.padding(top = 16.dp), style = Type.strong)
         if (state == DraftState.ASKING || state == DraftState.OFFERED || state == DraftState.SAVED) {
-            reply.drafts.forEach { DraftCard(draftText(it, nowMs, zone), if (state == DraftState.OFFERED && !busy) ({ onLeaveOut(it) }) else null) }
+            reply.drafts.forEach { DraftCard(draftText(it, nowMs, zone, unit), if (state == DraftState.SAVED) "Remove" else "Leave out", if (state != DraftState.ASKING && !busy) ({ onLeaveOut(it) }) else null) }
         }
         when (state) {
             DraftState.OFFERED -> if (reply.drafts.isNotEmpty()) WideButton(if (reply.drafts.size == 1) "Save" else "Save all ${reply.drafts.size}", onSave, palette.strong, palette.onStrong, Modifier.padding(top = 12.dp), enabled = !busy)
             DraftState.SAVED -> Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Text("Saved", Modifier.weight(1f), style = Type.strong)
-                Pill("Undo", palette.panel, palette.ink, onUndo)
+                Column(Modifier.weight(1f)) {
+                    Text("Saved", style = Type.strong)
+                    if (last && enabled) Text("Something wrong? Just say so.", style = Type.small, color = palette.muted)
+                }
+                Pill(if (reply.drafts.size > 1) "Undo all" else "Undo", palette.panel, palette.ink, onUndo)
             }
             DraftState.TAKEN_BACK -> Text("Taken back. Nothing from this is saved.", Modifier.padding(top = 8.dp), color = palette.muted)
             DraftState.LEFT_OUT -> Text("Left out. Nothing is saved.", Modifier.padding(top = 8.dp), color = palette.muted)
@@ -451,7 +454,7 @@ private fun Evidence(lines: List<String>, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun DraftCard(draft: DraftText, onLeaveOut: (() -> Unit)?) {
+private fun DraftCard(draft: DraftText, /** What the cross does. */ action: String, onLeaveOut: (() -> Unit)?) {
     val palette = LocalPalette.current
     Surface(Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(16.dp), color = palette.panel, contentColor = palette.ink) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -460,7 +463,7 @@ private fun DraftCard(draft: DraftText, onLeaveOut: (() -> Unit)?) {
                 Text(draft.value, style = Type.strong)
                 if (draft.detail != null) Text(draft.detail, style = Type.small, color = palette.muted)
             }
-            if (onLeaveOut != null) GlyphButton(Glyph.CLOSE, "Leave out ${draft.title}, ${draft.value}", onLeaveOut, palette.muted)
+            if (onLeaveOut != null) GlyphButton(Glyph.CLOSE, "$action ${draft.title}, ${draft.value}", onLeaveOut, palette.muted)
         }
     }
 }
@@ -540,7 +543,7 @@ internal fun AiSetupScreen(assistant: Assistant, enabled: Boolean, zone: ZoneId,
             Column(Modifier.navigationBarsPadding().padding(start = Gutter, end = Gutter, top = 24.dp, bottom = 32.dp)) {
                 SectionTitle("What leaves this phone")
                 Text(
-                    "When the assistant is on, what you write or say to it goes to OpenRouter and the AI provider it picks. Up to 12 of the latest messages of this chat go with it, and the results and journal entries that fit, such as your average heart rate around a time you mention. What it remembers about you goes with every message. Only providers that don't keep your messages are used. Your heart rate recordings never leave this phone. Speech is turned into text on this phone, and the sound is not kept. If your phone can only do that online, the app asks first.",
+                    "When the assistant is on, what you write or say to it goes to OpenRouter and the AI provider it picks. Up to 12 of the latest messages of this chat go with it, and the results and journal entries that fit, such as your average heart rate around a time you mention. What it remembers about you goes with every message. With every message also go last night's sleep, recovery, heart rate figures, strain, stress and workouts of today, and what you logged today, including food and water. So do the names of the habits you keep an eye on, and whether you are taking a break. Your goals, habit answers and weight go only when they fit. Only providers that don't keep your messages are used. Your heart rate recordings, routes, medicine and cycle log never go. Speech is turned into text on this phone, and the sound is not kept. If your phone can only do that online, the app asks first.",
                     Modifier.padding(top = 8.dp),
                 )
                 Text("OpenRouter may charge your account for messages.", Modifier.padding(top = 8.dp), color = palette.muted)

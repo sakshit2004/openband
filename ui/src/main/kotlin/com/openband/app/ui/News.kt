@@ -29,6 +29,7 @@ internal const val NEWS = 7
 internal val SENDS = listOf(
     "What the assistant sends has changed. To compare your day with your band, it now also sends the results that fit what you tell it, such as your average heart rate around a time you mention. Your recordings still never leave this phone.",
     "The assistant now remembers lasting things you tell it about yourself, such as your routine or a goal. The list is kept on this phone and goes to OpenRouter with every message. You can see and delete it in the AI setup.",
+    "The assistant now saves what you tell it by itself, and sends more to compare it with your band. With every message also go last night's sleep, recovery, heart rate figures, strain, stress and workouts of today, and what you logged today, including food and water. So do the names of the habits you keep an eye on, and whether you are taking a break. Your goals, habit answers and weight go only when they fit. Recordings, routes, medicine and your cycle log never go.",
 )
 
 /** @param since the [NEWS] it came with, so that a person sees only what they have not closed yet */
