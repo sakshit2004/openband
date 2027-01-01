@@ -63,9 +63,9 @@ class HeartMetricsEngine(calibration: Calibration = Calibration()) : MetricsEngi
 
     /**
      * 2: sleep found with two limits, phone use and corrections. 3: naps, breathing, zones, logged workouts.
-     * 4: the phone's state from before the evening can cover a night.
+     * 4: the phone's state from before the evening can cover a night. 5: a hole in the recording no longer cuts such a night.
      */
-    override val version: Int get() = 4
+    override val version: Int get() = 5
 
     override fun daily(
         date: LocalDate,

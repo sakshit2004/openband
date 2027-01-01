@@ -209,6 +209,20 @@ class PhoneSleepTest {
         assertTime(at(date, 5, 10), withHole(at(date, 1), 250).sleep?.startMs ?: at(date, 5, 10))
     }
 
+    @Test fun `charging the band before bed doesn't join the evening to the night`() {
+        val eve = date.minusDays(1)
+        val s = Synthetic.rate(at(eve, 18), at(eve, 20), 78) + Synthetic.rate(at(eve, 20), at(eve, 22), 60) +
+            input.samples.filter { it.timeMs >= at(eve, 23) }
+        val signals = listOf(phone(evening, false), phone(at(eve, 22, 40), true), phone(at(eve, 22, 55), false))
+        assertTime(at(eve, 23), HeartMetricsEngine().daily(input.copy(samples = s, signals = signals)).sleep!!.startMs)
+    }
+
+    @Test fun `a quiet morning after a hole is not part of the night`() {
+        val s = input.samples.filter { it.timeMs < at(date, 7) } + Synthetic.rate(at(date, 8, 30), at(date, 11), 69) + Synthetic.rate(at(date, 11), at(date, 20), 78)
+        val d = HeartMetricsEngine().daily(input.copy(samples = s, signals = listOf(phone(evening, true), phone(bed, false))))
+        assertTime(at(date, 7), d.sleep!!.endMs)
+    }
+
     @Test fun `an evening before a hole is not part of the night`() {
         val eve = date.minusDays(1)
         val s = Synthetic.rate(at(eve, 18), at(eve, 21), 64) + input.samples.filter { it.timeMs >= at(eve, 23) }

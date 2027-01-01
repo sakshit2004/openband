@@ -131,10 +131,10 @@ class SleepModel(private val c: Calibration = Calibration()) {
     ).filter { it.endMs > it.startMs }
 
     /**
-     * Times without any reading that are long enough to end a stretch, but are calm right before and
-     * after: deeply before, or a quiet evening would become part of the night. On the lab nights with a
-     * hole cut into the sleep, this took the error in time asleep from 94 to 115 minutes down to 30 to 43. A phone that was in use when the recording stopped may have stayed in use, so that
-     * hole isn't one of them. Use seen inside a hole is left to [inBed].
+     * Times without any reading that are long enough to end a stretch, but with calm on both sides and
+     * the phone untouched. The heart has to be deeply calm before, or a quiet evening would become part
+     * of the night, and nearly so after, or a quiet morning would. On the lab nights with a hole cut
+     * into the sleep, this halved the error in time asleep.
      */
     private fun holes(samples: List<HeartSample>, bins: List<Bin>, phone: List<PhoneUse>, resting: Double): List<AwakeSpan> =
         samples.zipWithNext().filter { (a, b) -> b.timeMs - a.timeMs in MAX_BREAK_MS + 1..MAX_HOLE_MS }
@@ -143,8 +143,8 @@ class SleepModel(private val c: Calibration = Calibration()) {
                 val before = bins.filter { it.startMs <= hole.startMs }.takeLast(SIDE_BINS).map { it.bpm }
                 val after = bins.filter { it.startMs + BIN_MS > hole.endMs }.take(SIDE_BINS).map { it.bpm }
                 before.size == SIDE_BINS && after.size == SIDE_BINS &&
-                    median(before) <= resting + DEEP_ABOVE && median(after) <= resting + CALM_ABOVE &&
-                    phone.none { it.startMs <= hole.startMs && it.endMs >= hole.startMs }
+                    median(before) <= resting + DEEP_ABOVE && median(after) <= resting + CALM_AFTER_HOLE &&
+                    phone.none { it.startMs <= hole.endMs && it.endMs >= hole.startMs }
             }
 
     private class InBed(val start: Long, val end: Long, val startKnown: Boolean, val wakings: List<PhoneUse>)
@@ -267,6 +267,7 @@ class SleepModel(private val c: Calibration = Calibration()) {
         // In bpm. Checked on 31 public lab-scored nights measured with another device, not on nights from a band.
         const val CALM_ABOVE = 16.0
         const val DEEP_ABOVE = 8.0
+        const val CALM_AFTER_HOLE = 12.0
         const val CONSISTENCY_NIGHTS = 4
     }
 }
