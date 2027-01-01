@@ -22,6 +22,8 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -52,7 +54,12 @@ class PhoneWidget(
         }
     }
 
-    suspend fun update() {
+    private val writing = Mutex()
+
+    /** One at a time, so that older values read by one never land on top of newer ones written by another. */
+    suspend fun update() = writing.withLock { write() }
+
+    private suspend fun write() {
         val manager = manager ?: return
         val ids = manager.getAppWidgetIds(provider)
         if (ids.isEmpty()) return
