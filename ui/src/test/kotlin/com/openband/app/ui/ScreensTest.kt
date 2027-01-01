@@ -1019,11 +1019,9 @@ class ScreensTest {
         follow(view) { "Got it" !in words(view) }
         saved.edit().putInt("sends", 0).commit()
         show(Shot("sends both", content = app(before)))
-        SENDS.forEach { text ->
-            follow(view) { text in words(view) }
-            assertTrue("${words(view)}", SENDS.filter { it in words(view) } == listOf(text))
-            tap(view, "Got it")
-        }
+        follow(view) { SENDS_ALL in words(view) }
+        assertTrue("All in one: ${words(view)}", SENDS_ALL in words(view) && SENDS.none { it in words(view) })
+        tap(view, "Got it")
         follow(view) { "Got it" !in words(view) }
         show(Shot("sends again", content = app(before)))
         follow(view) { "Assistant" in words(view) }

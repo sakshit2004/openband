@@ -132,7 +132,7 @@ internal class Composer(text: String = "", online: Boolean = false) {
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalCoroutinesApi::class)
 @Composable
-internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Composer, scope: CoroutineScope, now: () -> Long, zone: ZoneId, unit: WeightUnit, /** Whether voice messages are recorded, null until asked. */ record: Boolean?, onRecord: (Boolean) -> Unit, /** The next thing it began to send that the person has not read about, one at a time so that none is overlooked. */ newSends: String?, onSendsRead: () -> Unit, /** What the band says, above the chat. */ strip: @Composable () -> Unit, /** What the day looks like so far, null until it is read. */ words: Headline?, insight: Insight?, onInsight: () -> Unit, onMore: () -> Unit, onSetup: () -> Unit) {
+internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Composer, scope: CoroutineScope, now: () -> Long, zone: ZoneId, unit: WeightUnit, /** Whether voice messages are recorded, null until asked. */ record: Boolean?, onRecord: (Boolean) -> Unit, /** What it began to send that the person has not read about. */ newSends: String?, onSendsRead: () -> Unit, /** What the band says, above the chat. */ strip: @Composable () -> Unit, /** What the day looks like so far, null until it is read. */ words: Headline?, insight: Insight?, onInsight: () -> Unit, onMore: () -> Unit, onSetup: () -> Unit) {
     val palette = LocalPalette.current
     val enabled by assistant.enabled.collectAsStateWithLifecycle()
     val answering by assistant.answering.collectAsStateWithLifecycle()
@@ -569,7 +569,7 @@ private fun SendsCard(text: String, onRead: () -> Unit, onSetup: () -> Unit) {
     val palette = LocalPalette.current
     Card(palette.panel, palette.ink, Modifier.padding(start = Gutter, end = Gutter, top = 16.dp)) {
         // The buttons stay in sight with large text.
-        Text(text, Modifier.heightIn(max = 310.dp).verticalScroll(remember(text) { ScrollState(0) }))
+        Text(text, Modifier.heightIn(max = 320.dp).verticalScroll(remember(text) { ScrollState(0) }), style = Type.small)
         FlowRow(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
             Pill("Got it", palette.strong, palette.onStrong, onRead)
             Pill("AI setup", Color.Transparent, palette.ink, onSetup, border = palette.ink)
