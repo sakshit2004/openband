@@ -80,7 +80,7 @@ private fun RangeStrip(value: Double, usual: ClosedFloatingPointRange<Double>, o
         val middle = size.height / 2
         val bar = 14.dp.toPx()
         drawLine(palette.rule, Offset(0f, middle), Offset(size.width, middle), 3.dp.toPx())
-        drawRoundRect(Field.heart, Offset(x(usual.start), middle - bar / 2), Size(x(usual.endInclusive) - x(usual.start), bar), CornerRadius(bar / 2))
+        drawRoundRect(Field.heart, Offset(x(usual.start), middle - bar / 2), Size(x(usual.endInclusive) - x(usual.start), bar), CornerRadius.Zero)
         drawCircle(palette.surface, dot + 3.dp.toPx(), Offset(x(value), middle))
         drawCircle(palette.ink, dot, Offset(x(value), middle))
         if (outside) drawCircle(palette.surface, dot - 3.dp.toPx(), Offset(x(value), middle))

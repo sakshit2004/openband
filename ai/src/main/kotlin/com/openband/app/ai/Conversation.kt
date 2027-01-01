@@ -71,7 +71,9 @@ internal class Entry(said: Piece, private val clock: Clock, private val recorded
 
     private fun keep(words: String, food: StoredFood?, sets: List<StoredSet>) {
         when (piece.topic) {
-            Topic.MEAL -> if (piece.food == null) piece = piece.copy(text = words, food = food?.copy(what = null))
+            // Numbers that the person gave are worth more than a new estimate.
+            Topic.MEAL -> if (piece.food != null && food?.said == true && !piece.food!!.said) piece = piece.copy(text = piece.food!!.what ?: words, food = food.copy(what = piece.food!!.what))
+                else if (piece.food == null) piece = piece.copy(text = words, food = food?.copy(what = null))
             // "Actually a 3" changes the number, and the first words still say what it was about.
             in Topic.FOCUS..Topic.SORENESS -> if (words.isNotBlank()) given()?.let { value = it; piece = piece.copy(text = words) }
             Topic.CAFFEINE -> if (drink(piece.text) == null || drink(piece.text) == drink(words)) given()?.let { value = it; piece = piece.copy(text = words.replace(ASSUMED, "")) }
@@ -90,7 +92,7 @@ internal class Entry(said: Piece, private val clock: Clock, private val recorded
         else -> null
     }
 
-    init { piece.replaces?.let { inherit(it.saved.saved) } }
+    init { piece.replaces?.let { inherit(it.target.saved) } }
 
     fun next(): Ask? = if (piece.loose) Ask("What happened ${around(piece.start!!)}?", emptyList()) { a ->
         RuleReader.pieces(a, clock.today.dayOfWeek).firstOrNull { !it.loose }?.also { p ->
@@ -437,7 +439,7 @@ internal class Entry(said: Piece, private val clock: Clock, private val recorded
             is Draft.Food -> recorded.journal.any { it.kind == JournalKind.MEAL && near(it.timeMs, d.entry.timeMs, if (piece.start == null) 5 else 20) && same(it.note, d.entry.what) }
             is Draft.Exercise -> recorded.workouts.any { it.loggedId != null && it.type.equals(d.workout.type, ignoreCase = true) && near(it.startMs, d.workout.startMs, 20) && near(it.endMs, d.workout.endMs!!, 20) } && d.sets.isEmpty()
             is Draft.Measured -> recorded.measured.any { it.kind == d.measurement.kind && it.value == d.measurement.value && (if (piece.topic == Topic.WEIGHT) clock.date(it.timeMs) == clock.date(d.measurement.timeMs) else piece.start != null && near(it.timeMs, d.measurement.timeMs, 5)) }
-            is Draft.Sleep, is Draft.HabitDone -> false
+            is Draft.Sleep, is Draft.HabitDone, is Draft.Change -> false
         }
         if (there) remark = "\"${shortText()}\" was in the app already, so it isn't added again."
         return there

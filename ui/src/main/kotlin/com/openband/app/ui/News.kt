@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -18,18 +17,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** Goes up with every release that has something to show, together with the list in OpenBandApp. */
-internal const val NEWS = 7
+internal const val NEWS = 8
 
 /** What the assistant started to send with each change, oldest first. The setup page says all of it. */
 internal val SENDS = listOf(
-    "What the assistant sends has changed. To compare your day with your band, it now also sends the results that fit what you tell it, such as your average heart rate around a time you mention. Your recordings still never leave this phone.",
+    "What the assistant sends has changed. To compare your day with your band, it now also sends the results that fit what you tell it, such as your average heart rate around a time you mention. Your heart rate recordings still never leave this phone.",
     "The assistant now remembers lasting things you tell it about yourself, such as your routine or a goal. The list is kept on this phone and goes to OpenRouter with every message. You can see and delete it in the AI setup.",
-    "The assistant now saves what you tell it by itself, and sends more to compare it with your band. With every message also go last night's sleep, recovery, heart rate figures, strain, stress and workouts of today, and what you logged today, including food and water. So do the names of the habits you keep an eye on, and whether you are taking a break. Your goals, habit answers and weight go only when they fit. Recordings, routes, medicine and your cycle log never go.",
+    "The assistant now saves what you tell it by itself, and sends more to compare it with your band. With every message also go last night's sleep, recovery, heart rate figures, strain, stress and workouts of today, and what you logged today, including food and water. So do the names of the habits you keep an eye on, and whether you are taking a break. Your goals, habit answers and weight go only when they fit. Heart rate recordings, routes, medicine and your cycle log never go.",
+    "You can now set things up by telling the assistant. When you ask it to set something up, your goals, habits, rest days, alarm, reminders, routines and training plan go along too, and whether a trip is planned. If you tell it a blood pressure or glucose reading, those words are sent as well. Readings stored in the app are not.",
 )
 
 /** @param since the [NEWS] it came with, so that a person sees only what they have not closed yet */
@@ -68,7 +69,7 @@ internal class ScreenMemory(context: Context) {
 internal fun NewsCard(items: List<NewsItem>, onClose: () -> Unit, modifier: Modifier = Modifier) {
     var open by rememberSaveable { mutableStateOf(false) }
     if (!open) {
-        Surface({ open = true }, modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = Field.effort, contentColor = Field.ink) {
+        Surface({ open = true }, modifier.fillMaxWidth(), shape = RectangleShape, color = Field.effort, contentColor = Field.ink) {
             Row(Modifier.padding(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (items.size == 1) "1 new thing" else "${items.size} new things", Modifier.weight(1f), style = Type.strong)
                 Text("Show", style = Type.strong)

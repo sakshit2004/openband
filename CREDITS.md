@@ -26,8 +26,8 @@ Published formulas are named beside the code that uses them.
 
 ## Included in this repository
 
-- Figtree and Gabarito fonts, in `ui/src/main/res/font` and inside `ui/src/main/assets/dashboard.html`: SIL Open Font
-  License 1.1, in [ui/licenses](ui/licenses).
+- Archivo font, in `ui/src/main/res/font`, and Figtree and Gabarito fonts, inside `ui/src/main/assets/dashboard.html`: SIL
+  Open Font License 1.1, in [ui/licenses](ui/licenses).
 - Gradle wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper`): Apache License 2.0.
 
 ## Libraries

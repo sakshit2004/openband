@@ -15,13 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -37,7 +35,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -92,7 +92,7 @@ internal fun AlarmScreen(
 
                 Row(Modifier.fillMaxWidth().padding(top = 20.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Surface({ picking = true }, Modifier.semantics { contentDescription = "Wake up by ${alarm.time.show()}. Change the time." }, color = Color.Transparent, contentColor = if (alarm.enabled) Field.nightInk else Color(0xFFA9ACDD)) {
-                        Text(alarm.time.show(), style = Type.hero.copy(fontSize = 84.sp, lineHeight = 88.sp))
+                        Text(alarm.time.show(), style = with(LocalDensity.current) { Type.hero.copy(fontSize = 72.dp.toSp(), lineHeight = 76.dp.toSp()) })
                     }
                     Toggle(alarm.enabled, "Alarm") { onChange(alarm.copy(enabled = it)) }
                 }
@@ -126,7 +126,7 @@ internal fun AlarmScreen(
                         Surface(
                             selected = on, onClick = { onChange(alarm.copy(days = if (on) alarm.days - d else alarm.days + d)) },
                             modifier = Modifier.weight(1f).semantics { contentDescription = name },
-                            shape = RoundedCornerShape(16.dp), color = if (on) Field.nightInk else Field.nightPanel, contentColor = if (on) Field.night else Field.nightInk,
+                            shape = RectangleShape, color = if (on) Field.nightInk else Field.nightPanel, contentColor = if (on) Field.night else Field.nightInk,
                         ) {
                             Column(Modifier.heightIn(min = 48.dp), Arrangement.Center, Alignment.CenterHorizontally) { Text(name.take(1), style = Type.strong) }
                         }
@@ -185,7 +185,7 @@ private fun BuzzCard(access: HapticsAccess, recording: Boolean, buzz: BuzzResult
             WideButton("Pair the band", onPair, Field.ink, Color.White)
         } else {
             val ready = access == HapticsAccess.READY && !buzzing
-            WideButton(if (buzzing) "Buzzing" else "Test buzz", onBuzz, if (ready) Field.ink else Color(0xFF8A4538), Color.White, enabled = ready)
+            WideButton(if (buzzing) "Buzzing" else "Test buzz", onBuzz, if (ready) Field.ink else Color(0xFF7A2A16), Color.White, enabled = ready)
         }
     }
 }
@@ -200,7 +200,7 @@ internal fun GoingOffScreen(state: AlarmState.GoingOff, zone: ZoneId, onStop: ()
                 Text(clock(state.sinceMs, zone), style = Type.live.copy(fontSize = 112.sp, lineHeight = 120.sp))
                 Text(if (state.onPhone) "Your phone is ringing, because the band did not wake you." else "Your band is buzzing. Tap it, or stop it here.", style = Type.lead)
             }
-            Surface(onStop, Modifier.fillMaxWidth(), shape = RoundedCornerShape(36.dp), color = Field.ink, contentColor = Color.White) {
+            Surface(onStop, Modifier.fillMaxWidth(), shape = RectangleShape, color = Field.ink, contentColor = Color.White) {
                 Column(Modifier.heightIn(min = 144.dp), Arrangement.Center, Alignment.CenterHorizontally) { Text("Stop", style = Type.headline) }
             }
         }
@@ -211,7 +211,7 @@ internal fun GoingOffScreen(state: AlarmState.GoingOff, zone: ZoneId, onStop: ()
 @Composable
 internal fun AlarmRow(entry: AlarmEntry, modifier: Modifier = Modifier, background: Color = Field.night) {
     val on = entry.alarm?.enabled == true
-    Surface(entry.onOpen, modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = background, contentColor = Field.nightInk) {
+    Surface(entry.onOpen, modifier.fillMaxWidth(), shape = RectangleShape, border = edge(background, Field.nightInk), color = background, contentColor = Field.nightInk) {
         Row(Modifier.padding(18.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Silent wake alarm", style = Type.strong)
@@ -229,12 +229,10 @@ private fun Label(text: String) = Text(text, Modifier.padding(top = 24.dp, botto
 
 /** A null [onChange] leaves the tap to the row around it. */
 @Composable
-private fun Toggle(on: Boolean, label: String?, onChange: ((Boolean) -> Unit)?) = Switch(
-    on, onChange, if (label == null) Modifier else Modifier.semantics { contentDescription = label },
-    colors = SwitchDefaults.colors(
-        checkedThumbColor = Field.ink, checkedTrackColor = Field.heart, checkedBorderColor = Field.heart,
-        uncheckedThumbColor = Field.asleep, uncheckedTrackColor = Field.nightPanel, uncheckedBorderColor = Field.asleep,
-    ),
+private fun Toggle(on: Boolean, label: String?, onChange: ((Boolean) -> Unit)?) = HardSwitch(
+    on, Field.nightInk, Field.night,
+    (if (onChange == null) Modifier else Modifier.toggleable(on, role = Role.Switch, onValueChange = onChange).minimumInteractiveComponentSize())
+        .then(if (label == null) Modifier else Modifier.semantics { contentDescription = label }),
 )
 
 /** The hour up to the alarm, with the part in which it may buzz filled in. */
@@ -245,7 +243,7 @@ private fun WindowBar(windowMin: Int, modifier: Modifier) = Canvas(modifier.fill
     drawLine(Field.nightRule, Offset(0f, middle), Offset(size.width, middle), 2.dp.toPx())
     val from = end - end * windowMin / 60f
     val bar = 14.dp.toPx()
-    if (windowMin > 0) drawRoundRect(Field.asleep, Offset(from, middle - bar / 2), Size(end - from, bar), CornerRadius(bar / 2))
+    if (windowMin > 0) drawRoundRect(Field.asleep, Offset(from, middle - bar / 2), Size(end - from, bar), CornerRadius.Zero)
     drawCircle(Field.heart, 8.dp.toPx(), Offset(end, middle))
 }
 

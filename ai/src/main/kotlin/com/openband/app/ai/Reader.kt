@@ -52,14 +52,19 @@ internal data class StoredFood(val kcal: Double? = null, val protein: Double? = 
 internal data class StoredSet(val exercise: String, val reps: Int, val weightKg: Double? = null)
 /** What the reply [message] stored. */
 @Serializable
-internal data class Replaces(val message: Long, val saved: StoredUndo)
+internal data class Replaces(val message: Long, val saved: StoredUndo,
+    /** How it is now, if the person changed it by hand since. */ val now: StoredUndo? = null,
+    /** They deleted it by hand since. */ val gone: Boolean = false) {
+    val target get() = now ?: saved
+}
 
 internal data class Reading(val pieces: List<Piece>, val plan: QueryPlan?, /** Replaces what was said before. */ val corrects: Boolean = false,
     /** Answers to open questions, by their place in the list the model got. */ val answers: List<Pair<Int, String>> = emptyList(),
     /** Lasting things about the person in their words, with the place of the known entry each one replaces. */ val about: List<Pair<String, Int?>> = emptyList(),
     /** Places of known entries to forget. */ val forget: List<Int> = emptyList(),
     /** For each piece, the place of the entry it changes in the list the model got. */ val changes: List<Int?> = emptyList(),
-    /** Places of entries to take out. */ val remove: List<Int> = emptyList())
+    /** Places of entries to take out. */ val remove: List<Int> = emptyList(),
+    /** Something for [SetupReader] is in it. */ val setup: Boolean = false)
 
 /** Understands common wordings on the phone. */
 internal object RuleReader {
@@ -137,7 +142,7 @@ internal object RuleReader {
  * are then read from those words here. What it can't point at is asked instead of believed.
  */
 internal class ModelReader(private val model: LanguageModel) {
-    suspend fun read(text: String, earlier: List<String>, open: List<String>, now: LocalDateTime, questions: List<Ask> = emptyList(), known: List<String> = emptyList(), habits: List<Habit> = emptyList()): Reading? {
+    suspend fun read(text: String, earlier: List<String>, open: List<String>, now: LocalDateTime, questions: List<Ask> = emptyList(), known: List<String> = emptyList(), habits: List<Habit> = emptyList(), setupQuestion: String? = null): Reading? {
         val reply = model.generate(SYSTEM, buildString {
             append("Now: ${now.format(NOW)}\n")
             if (known.isNotEmpty()) append("What you know about them:\n${known.withIndex().joinToString("\n") { (i, k) -> "${i + 1}: $k" }}\n")
@@ -145,6 +150,7 @@ internal class ModelReader(private val model: LanguageModel) {
             if (earlier.isNotEmpty()) append("Earlier in this chat, only for context:\n${earlier.joinToString("\n") { "- $it" }}\n")
             if (open.isNotEmpty()) append("Picked up already:\n${open.withIndex().joinToString("\n") { (i, e) -> "${i + 1}: $e" }}\n")
             if (questions.isNotEmpty()) append("Your open questions, the first one was just asked:\n${questions.withIndex().joinToString("\n") { (i, q) -> "${i + 1}: ${q.text}" + if (q.choices.isEmpty()) "" else " Choices: ${q.choices.joinToString(" | ")}" }}\n")
+            if (setupQuestion != null) append("Your open question about their setup: $setupQuestion\n")
             append("New message:\n$text")
         }, schema(habits))
         return parse(reply, text, habits)
@@ -205,7 +211,8 @@ internal class ModelReader(private val model: LanguageModel) {
                 val quote = (o["quote"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() && " ${plain(it)} " in " $own " } ?: return@mapNotNull null
                 quote to (o["replaces"] as? JsonPrimitive)?.intOrNull?.let { it - 1 }
             }, (root["forget"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.intOrNull?.let { n -> n - 1 } }.takeIf { FORGET.containsMatchIn(text) }.orEmpty(),
-            all.map(changes::get), (root["remove"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.intOrNull?.let { n -> n - 1 } }.takeIf { REMOVE.containsMatchIn(text) }.orEmpty())
+            all.map(changes::get), (root["remove"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.intOrNull?.let { n -> n - 1 } }.takeIf { REMOVE.containsMatchIn(text) }.orEmpty(),
+            (root["setup"] as? JsonPrimitive)?.booleanOrNull == true)
     }
 
     /** Only when it is about the same food. */
@@ -235,15 +242,6 @@ internal class ModelReader(private val model: LanguageModel) {
         List(count) { StoredSet(name.replaceFirstChar(Char::uppercaseChar), reps, weight) }
     }.take(60)
 
-    private fun numbers(text: String): Set<Double> {
-        val words = Regex("[a-z]+").findAll(text.lowercase()).map { it.value }.toList()
-        val spoken = words.flatMapIndexed { i, w ->
-            val tens = TENS.indexOf(w); val small = SMALL.indexOf(w); val next = SMALL.indexOf(words.getOrNull(i + 1).orEmpty())
-            listOfNotNull(small.takeIf { it > 0 }, (tens + 2).takeIf { tens >= 0 }?.times(10), if (tens >= 0 && next in 1..9) (tens + 2) * 10 + next else null, 100.takeIf { w == "hundred" })
-        }
-        return (Regex("\\d+(?:[.,]\\d+)?").findAll(text).mapNotNull { it.value.replace(',', '.').toDoubleOrNull() } + spoken.map { it.toDouble() }).toSet()
-    }
-
     /** A time cut off by commas is unclear even if the model feels sure. */
     private fun markLooseTimes(pieces: List<Piece>, text: String): List<Piece> {
         val unclear = RuleReader.pieces(text).filter { it.unclear }.mapNotNull { it.start as? Said.Clock }.map { it.hour to it.minute }.toSet()
@@ -258,7 +256,17 @@ internal class ModelReader(private val model: LanguageModel) {
         Times.find(piece.text).filterIsInstance<Said.Clock>().find { it.hour == clock.hour && it.minute == clock.minute }
             ?.let { piece.text.substring(it.at) }?.takeIf { Phrases.split(piece.text).none { c -> c.looseTime } && it in this }
 
-    private companion object {
+    internal companion object {
+        /** Every number in the text, also those in words. */
+        fun numbers(text: String): Set<Double> {
+            val words = Regex("[a-z]+").findAll(text.lowercase()).map { it.value }.toList()
+            val spoken = words.flatMapIndexed { i, w ->
+                val tens = TENS.indexOf(w); val small = SMALL.indexOf(w); val next = SMALL.indexOf(words.getOrNull(i + 1).orEmpty())
+                listOfNotNull(small.takeIf { it > 0 }, (tens + 2).takeIf { tens >= 0 }?.times(10), if (tens >= 0 && next in 1..9) (tens + 2) * 10 + next else null, 100.takeIf { w == "hundred" })
+            }
+            return (Regex("\\d+(?:[.,]\\d+)?").findAll(text).mapNotNull { it.value.replace(',', '.').toDoubleOrNull() } + spoken.map { it.toDouble() }).toSet()
+        }
+
         const val MAX_BACK = 14
         val SMALL = listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
         val TENS = listOf("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
@@ -291,6 +299,7 @@ internal class ModelReader(private val model: LanguageModel) {
             - sets: only for workout, when they name exercises with reps. exercise is its usual name, such as "Bench press". sets, reps and weight are their numbers, never yours. weight is null if not said, and unit is kg or lb (kg if not said). Everything done in one session is one workout item. Otherwise empty.
             - changes: when this corrects or adds to something under "Picked up already", the number of that, else null. Then only give what is new or different. What they don't mention stays as it was.
             - habit, habit_done: for topic habit, the number of the habit from the list and whether they did it. Only when the message plainly says so. If it is also a workout, drink or meal, give that as an item of its own as well. Without a list, or for other topics, null and false.
+            setup: true if they want something set up or changed in the app: a goal for sleep, steps, strain, workouts or a habit, a new habit to keep an eye on, rest days or a holiday or break from training, a trip to another time zone, a wake alarm, a reminder or alert, a gym routine, a training plan, starting or finishing a workout right now, or something for their profile (when they were born, age, sex, height, highest heart rate, how much sleep they need). Also for a blood pressure or glucose reading, and when they answer your open question about their setup or want something of these changed or taken away. Otherwise false. None of that is an item, something about them, or removed below. Having woken up at a time, or plans for later today, are not setup.
             remove: numbers under "Picked up already" that they say didn't happen or want taken out, else empty. Something they only correct is not removed.
             calculations: what is needed to answer a question about their data, at most eight, or empty. Cover every series the question names, and for "why" or "should I" also sleep, recovery, resting_hr, hrv and strain where they fit.
             - op: latest, compare (latest against what is usual), average, trend (this period against the one before), highest, lowest, relate (does series go along with "with"), patterns (what goes along with series), entries (what the journal says), score (today's value of one of the scores below; only these take score).
@@ -311,8 +320,9 @@ internal class ModelReader(private val model: LanguageModel) {
             val ids = QueryPlan.IDS.joinToString(",") { "\"$it\"" } + own
             val half = """{"type":"string","enum":["am","pm","unclear"]}"""
             val words = """{"type":["string","null"]}"""
-            return s("""{"type":"object","additionalProperties":false,"required":["answers","remove","items","calculations","about","forget"],"properties":{
+            return s("""{"type":"object","additionalProperties":false,"required":["answers","remove","setup","items","calculations","about","forget"],"properties":{
                 "answers":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["question","answer"],"properties":{"question":{"type":"integer"},"answer":{"type":"string"}}}},
+                "setup":{"type":"boolean"},
                 "remove":{"type":"array","items":{"type":"integer"}},
                 "about":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["quote","replaces"],"properties":{"quote":{"type":"string"},"replaces":{"type":["integer","null"]}}}},
                 "forget":{"type":"array","items":{"type":"integer"}},

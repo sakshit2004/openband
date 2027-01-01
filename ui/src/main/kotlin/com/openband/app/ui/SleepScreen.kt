@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -54,7 +54,10 @@ internal fun lanesFor(night: SleepSession): List<Lane> {
     }
 }
 
-internal fun certainty(night: SleepSession, gaps: List<RecordingGap>, recovery: Double?, corrected: Boolean = false): String {
+internal fun certainty(night: SleepSession, gaps: List<RecordingGap>, recovery: Double?, corrected: Boolean = false, zone: ZoneId, around: List<RecordingGap> = emptyList()): String {
+    around.maxByOrNull { it.endMs - it.startMs }?.let {
+        return "Not very. Nothing was recorded from ${clock(it.startMs, zone)} to ${clock(it.endMs, zone)}, and your heart rate was just as calm on the other side. You probably slept longer. If so, edit the times."
+    }
     val hole = missingMs(gaps, night.startMs, night.endMs)
     if (hole >= PARTIAL_NIGHT_MS) {
         return (if (corrected) "You set the times yourself. " else "Not very. ") + "${duration(hole)} of this night was not recorded" + if (recovery == null) ", so recovery is not scored." else "."
@@ -88,7 +91,7 @@ internal fun SleepScreen(day: DayData?, history: List<DailyMetrics>, zone: ZoneI
             )
             if (alarm != null && day.isToday) AlarmRow(alarm, Modifier.padding(start = Gutter, end = Gutter, top = 8.dp), Field.nightPanel)
             if (tonight != null && day.isToday) {
-                Surface(tonight.onOpen, Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 8.dp), shape = RoundedCornerShape(20.dp), color = Field.nightPanel, contentColor = Field.nightInk) {
+                Surface(tonight.onOpen, Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 8.dp), shape = RectangleShape, border = edge(), color = Field.nightPanel, contentColor = Field.nightInk) {
                     Row(Modifier.padding(18.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(tonight.title, style = Type.strong)
@@ -109,7 +112,7 @@ internal fun SleepScreen(day: DayData?, history: List<DailyMetrics>, zone: ZoneI
                     return@Column
                 }
                 val asleep = night.asleepMs
-                val partial = isPartial(night, day.gaps)
+                val partial = day.partial
                 Text(duration(asleep ?: night.inBedMs), Modifier.padding(top = 16.dp).semantics { heading() }, style = Type.hero)
                 val usual = history.filter { it.date < day.date }.mapNotNull { it.sleep?.asleepMs?.toDouble() }.takeIf { it.size >= 3 }?.average()
                 Text(
@@ -141,7 +144,7 @@ internal fun SleepScreen(day: DayData?, history: List<DailyMetrics>, zone: ZoneI
                     lanes.forEach { lane ->
                         val total = night.stages.filter { it.stage == lane.stage }.sumOf { it.durationMs }
                         Row(Modifier.weight(1f), Arrangement.spacedBy(10.dp)) {
-                            Canvas(Modifier.padding(top = 5.dp).size(14.dp)) { drawRoundRect(lane.colour, cornerRadius = CornerRadius(4.dp.toPx())) }
+                            Canvas(Modifier.padding(top = 5.dp).size(14.dp)) { drawRoundRect(lane.colour, cornerRadius = CornerRadius.Zero) }
                             Figure(lane.name, duration(total), null, muted = Field.nightInk)
                         }
                     }
@@ -155,7 +158,7 @@ internal fun SleepScreen(day: DayData?, history: List<DailyMetrics>, zone: ZoneI
                 else if (score == null && asleep == null && !partial) Text("No sleep score, because too little of this night could be read.", Modifier.padding(top = 20.dp))
                 Card(Field.nightPanel, Field.nightInk, Modifier.padding(top = 24.dp)) {
                     Text("How sure is this?", Modifier.semantics { heading() }, style = Type.card)
-                    Text(certainty(night, day.gaps, day.recovery, corrected), Modifier.padding(top = 8.dp))
+                    Text(certainty(night, day.gaps, day.recovery, corrected, zone, day.holesAround), Modifier.padding(top = 8.dp))
                 }
                 ImportedNight(whoop, zone)
                 Naps(day.metrics?.naps.orEmpty(), zone)
@@ -213,7 +216,7 @@ private fun NightChart(night: SleepSession, lanes: List<Lane>, gaps: List<Record
     Chart((rows * 48).dp, words, modifier, readings) {
         val rowHeight = size.height / rows
         val bar = 32.dp.toPx()
-        val radius = CornerRadius(4.dp.toPx())
+        val radius = CornerRadius.Zero
         fun x(ms: Long) = ((ms - night.startMs).toDouble() / night.inBedMs.coerceAtLeast(1) * size.width).toFloat()
         if (lanes.isEmpty()) drawRoundRect(Field.asleep, Offset(0f, (rowHeight - bar) / 2), Size(size.width, bar), radius)
         lanes.forEachIndexed { i, lane ->
@@ -232,8 +235,8 @@ private fun NightChart(night: SleepSession, lanes: List<Lane>, gaps: List<Record
             if (b <= a) return@forEach
             val at = Offset(x(a), 0f)
             val box = Size(x(b) - x(a), size.height)
-            drawRoundRect(Field.night, at, box, CornerRadius(8.dp.toPx()))
-            drawRoundRect(Color(0xFFB9BCF0), at, box, CornerRadius(8.dp.toPx()), style = edge)
+            drawRoundRect(Field.night, at, box, CornerRadius.Zero)
+            drawRoundRect(Color(0xFFB9BCF0), at, box, CornerRadius.Zero, style = edge)
         }
     }
 }

@@ -38,6 +38,7 @@ internal class Moments(private val store: SampleStore, private val engine: Metri
         is Draft.Measured -> history.wakingDay(d.measurement.timeMs)
         is Draft.HabitDone -> d.answer.date
         is Draft.Food -> history.wakingDay(d.entry.timeMs)
+        is Draft.Change -> clock.today
     }
 
     private suspend fun day(date: LocalDate, told: List<Told>): List<Fact> {
@@ -59,7 +60,7 @@ internal class Moments(private val store: SampleStore, private val engine: Metri
         val out = mutableListOf<Fact>()
         for (t in told) when (val d = t.draft) {
             is Draft.Exercise -> out += workout(d, workouts, minutes, middle, name)
-            is Draft.Sleep, is Draft.Measured, is Draft.HabitDone, is Draft.Food -> Unit
+            is Draft.Sleep, is Draft.Measured, is Draft.HabitDone, is Draft.Food, is Draft.Change -> Unit
             is Draft.Journal -> if (t.timed && middle != null) out += listOfNotNull(around(d, minutes, middle, stress, workouts, name, everything = told.size < WHOLE_DAY))
         }
         val feels = told.any { it.draft is Draft.Journal && it.draft.entry.kind in FEELINGS }
@@ -153,7 +154,7 @@ internal class Moments(private val store: SampleStore, private val engine: Metri
         val times = told.filter { it.timed }.mapNotNull { t -> when (val d = t.draft) {
             is Draft.Journal -> if (d.entry.kind in INTAKE) null else d.entry.timeMs..d.entry.timeMs + WINDOW_MS
             is Draft.Exercise -> d.workout.startMs..(d.workout.endMs ?: d.workout.startMs)
-            is Draft.Sleep, is Draft.Measured, is Draft.HabitDone, is Draft.Food -> null
+            is Draft.Sleep, is Draft.Measured, is Draft.HabitDone, is Draft.Food, is Draft.Change -> null
         } }
         fun covered(from: Long, to: Long) = times.any { it.first < to + NEAR_MS && it.last > from - NEAR_MS }
         val exercise = workouts.filter { !covered(it.startMs, it.endMs) }.maxByOrNull { it.strain }?.let {

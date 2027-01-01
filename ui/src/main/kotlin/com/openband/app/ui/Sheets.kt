@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -25,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -211,7 +211,7 @@ internal fun ProfileSheet(
 @Composable
 internal fun NotedButton(label: String, note: String, onClick: () -> Unit) {
     val palette = LocalPalette.current
-    Surface(onClick, Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(28.dp), color = palette.panel, contentColor = palette.ink) {
+    Surface(onClick, Modifier.fillMaxWidth().padding(top = 8.dp), shape = RectangleShape, border = edge(), color = palette.panel, contentColor = palette.ink) {
         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(label, style = Type.strong.copy(fontSize = Type.lead.fontSize))
             Text(note, style = Type.small, color = palette.muted, textAlign = TextAlign.Center)

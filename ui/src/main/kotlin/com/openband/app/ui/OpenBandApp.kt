@@ -7,9 +7,11 @@ import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -19,7 +21,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarDuration
@@ -46,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -121,13 +123,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-internal enum class Tab(val label: String, val colour: Color) {
-    TODAY("Today", Color(0xFFFFD2C6)),
-    SLEEP("Sleep", Color(0xFFD5D7FB)),
-    STRAIN("Strain", Color(0xFFFFE2A3)),
-    HEALTH("Health", Color(0xFFCFE7FA)),
-    AI("AI", Field.talk),
-}
+/** The main pages. AI is the first screen, and the others are a step away from it. */
+internal enum class Tab { AI, TODAY, SLEEP, STRAIN, HEALTH }
 
 internal enum class Sheet { ADD, JOURNAL, PROFILE, START_WORKOUT, EDIT_WORKOUT, EDIT_SLEEP, GOAL, HABIT, WATER, WEIGHT, MARK, TRIP }
 
@@ -209,7 +206,7 @@ fun OpenBandApp(
     medicines: MedicineLog? = null,
     cycle: CycleLog? = null,
     training: TrainingStore? = null,
-) = OpenBandApp(band, store, engine, onRequestPermissions, onEnableBluetooth, haptics, canRingOnPhone, onPairBand, updateLine, onUpdates, workoutLog, backups, corrections, measurements, assistant, voice, insights, imports, importStore, strength, steps, plans, reminders, widget, goTo, onWentTo, routes, routeRecorder, healthLinks, export, foods, medicines, cycle, training, Opening(), ZoneId.systemDefault(), System::currentTimeMillis)
+) = OpenBandApp(band, store, engine, onRequestPermissions, onEnableBluetooth, haptics, canRingOnPhone, onPairBand, updateLine, onUpdates, workoutLog, backups, corrections, measurements, assistant, voice, insights, imports, importStore, strength, steps, plans, reminders, widget, goTo, onWentTo, routes, routeRecorder, healthLinks, export, foods, medicines, cycle, training, Opening(if (assistant != null) Tab.AI else Tab.TODAY), ZoneId.systemDefault(), System::currentTimeMillis)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -453,8 +450,10 @@ internal fun OpenBandApp(
     LaunchedEffect(action == null) { if (action == null) skippedSetup = false }
     val setup = action?.takeIf { !skippedSetup }
 
-    StatusBarIcons(light = setup == null && !live && tab == Tab.SLEEP)
-    BackHandler(enabled = setup == null && (live || tab != Tab.TODAY)) { if (live) live = false else tab = Tab.TODAY }
+    val home = if (assistant != null) Tab.AI else Tab.TODAY
+    val dark = isSystemInDarkTheme()
+    StatusBarIcons(light = setup == null && !live && (tab == Tab.SLEEP || tab == Tab.AI && dark))
+    BackHandler(enabled = setup == null && (live || tab != home)) { if (live) live = false else { daysBack = 0; tab = home } }
 
     if (setup != null) {
         SetupScreen(setup, fix) { skippedSetup = true }
@@ -620,7 +619,7 @@ internal fun OpenBandApp(
         }
         Page.STEPS -> if (steps != null) {
             StatusBarIcons(light = false)
-            StepsScreen(stepsAccess, stepHours, today, zone, steps::askPermission, closePage)
+            StepsScreen(stepsAccess, stepHours, today, Instant.ofEpochMilli(now()).atZone(zone).hour, zone, steps::askPermission, closePage)
             return@BandTheme
         }
         Page.STRENGTH -> if (lifts != null && logLift != null) {
@@ -722,6 +721,7 @@ internal fun OpenBandApp(
     val onWidget: () -> Unit = { sheet = null; if (widget?.canOffer == true) widget.offer() else page = Page.TILES }
     var seenNews by rememberSaveable { mutableIntStateOf(opening.news?.let { if (it) 0 else NEWS } ?: memory.seen) }
     val news = listOfNotNull(
+        if (assistant != null) NewsItem(8, "Starts with the assistant", "Tell it everything. Your scores are at the top, and all the rest is behind the +.") { tab = Tab.AI } else NewsItem(8, "All of it behind the +", "Every page and everything you can add, in one list.") { sheet = Sheet.ADD },
         NewsItem(7, "Touch any graph", "Tap it or slide along it to see the value and time at that point.") { daysBack = 0; page = Page.TIMELINE },
         assistant?.let { NewsItem(7, "Tell it once, and it is logged", "Food, water, weight, workouts and sleep. The assistant fills them in, and you can undo it.") { tab = Tab.AI } },
         trainingEntry?.let { NewsItem(6, "Training plans and routines", "Start running, get stronger, or make your own plan.", it.onOpen) },
@@ -736,9 +736,9 @@ internal fun OpenBandApp(
         exportEntry?.let { NewsItem(5, "Export", "A page for your doctor, or everything as tables.") { page = Page.EXPORT } },
         planEntry?.let { NewsItem(4, PLAN_TITLE, "Goals for the week, your own habits, and rest when you need it.") { page = Page.PLAN } },
         reminders?.let { NewsItem(4, "Reminders", "Morning report, bedtime, low battery and more. You choose.") { page = Page.REMINDERS } },
-        waterEntry?.let { NewsItem(4, "Water and weight", "Tap + to add them.") { page = Page.WATER } },
+        waterEntry?.let { NewsItem(4, "Water and weight", "Tell the assistant, or tap + to add them.") { page = Page.WATER } },
         widget?.let { NewsItem(4, "Home screen widget", "Your recovery, sleep and strain without opening the app.", onWidget) },
-        NewsItem(4, "Your own Today screen", "Pick the tiles you want to see.") { page = Page.TILES },
+        NewsItem(4, "Your own Today page", "Pick the tiles you want to see.") { page = Page.TILES },
         NewsItem(3, "Strain to aim for, and training load", "A range for today, and your week against your month.") { tab = Tab.STRAIN },
         NewsItem(3, "Energy through the day", "Our estimate of how your day goes, from this morning's recovery.") { page = Page.ENERGY },
         NewsItem(3, "Your day in order", "Sleep, workouts and journal on one page.") { daysBack = 0; page = Page.TIMELINE },
@@ -750,13 +750,15 @@ internal fun OpenBandApp(
         NewsItem(1, "Stress through the day", "See when it was high, and take a breathing break.") { daysBack = 0; page = Page.STRESS },
         NewsItem(1, "Weekly and monthly reports", "Averages, highest and lowest days, and what changed.") { page = Page.REPORT },
         NewsItem(1, "Fitness", "Where your resting heart rate is going.") { page = Page.FITNESS },
-        NewsItem(1, "The Health tab", "Health monitor, trends and all of the above in one place.") { tab = Tab.HEALTH },
-        assistant?.let { NewsItem(1, if (voice != null) "Talk to the assistant" else "A chat that is kept", if (voice != null) "Say how your day went. The chat now has its own tab and is kept." else "The assistant has its own tab, and the whole chat is saved.") { tab = Tab.AI } },
+        NewsItem(1, "The Health page", "Health monitor, trends and all of the above in one place.") { tab = Tab.HEALTH },
+        assistant?.let { NewsItem(1, if (voice != null) "Talk to the assistant" else "A chat that is kept", if (voice != null) "Say how your day went. The chat is kept." else "The whole chat with the assistant is saved.") { tab = Tab.AI } },
     ).filter { it.since > seenNews }
     val actions = workoutLog?.let {
         WorkoutActions(running, now, { sheet = Sheet.START_WORKOUT }, { page = Page.RUNNING }, finishLate) { item -> editing = item; sheet = Sheet.EDIT_WORKOUT }
     }
     val open: Page? = page
+    /** Nights with sleep, last night included. */
+    val recorded = past.count { it.sleep != null } + if (todayData?.night != null) 1 else 0
     val tell: (() -> Unit)? = if (assistant == null) null else ({ addingFood = false; daysBack = 0; page = null; tab = Tab.AI })
     if (open != null) StatusBarIcons(light = open == Page.BODY_CLOCK)
     Box(Modifier.fillMaxSize()) {
@@ -830,7 +832,31 @@ internal fun OpenBandApp(
                     { sheet = Sheet.PROFILE }, onDate,
                 )
             }
-            Tab.AI -> assistant?.let { ChatScreen(it, voice, composer, scope, now, zone, unit, record, onRecord, SENDS.getOrNull(sendsRead), { readSends(sendsRead + 1) }) { page = Page.AI_SETUP } }
+            Tab.AI -> assistant?.let { ChatScreen(it, voice, composer, scope, now, zone, unit, record, onRecord, SENDS.getOrNull(sendsRead), { readSends(sendsRead + 1) },
+                strip = {
+                    Column {
+                        BandStrip(
+                            today.show("EEE d MMM"), liveData?.bpm,
+                            listOf(
+                                BandFigure("Recovery", todayData?.recovery?.let(::whole), recoveryReason(recorded)) { measure = Measure.RECOVERY; trendDays = 14; page = Page.TRENDS },
+                                BandFigure(if (todayData?.partial == true) "Sleep, part" else "Sleep", todayData?.night?.let { n -> duration(n.asleepMs ?: n.inBedMs) }, "Not measured") { daysBack = 0; tab = Tab.SLEEP },
+                                BandFigure("Strain", todayData?.metrics?.strain?.let(::decimal), strainReason(profile, recorded)) { daysBack = 0; tab = Tab.STRAIN },
+                            ),
+                            { daysBack = 0; tab = Tab.TODAY }, { live = true },
+                        )
+                        if (!state.isGood) {
+                            Row(Modifier.fillMaxWidth().background(Field.heart).padding(horizontal = Gutter, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                                Text(statusText(state, zone), Modifier.weight(1f), color = Field.ink, style = Type.strong)
+                                if (needsAction(state)?.action != null) Pill("Fix this", Field.ink, Color.White, fix)
+                            }
+                            HardLine()
+                        }
+                        actions?.running?.let { RunningRow(it, actions.now, actions.onOpen, actions.onFinishLate); HardLine() }
+                    }
+                },
+                words = todayData?.let { day -> remember(day, past) { headline(day, past, zone) } },
+                insight = found.firstOrNull(), onInsight = { tab = Tab.TODAY }, onMore = { sheet = Sheet.ADD },
+            ) { page = Page.AI_SETUP } }
             Tab.HEALTH -> HealthTab(
                 readings, stressPoints(source, engine, todayData, usualRows).orEmpty(), stressEntry, fitnessEntry,
                 onMonitor = { page = Page.HEALTH },
@@ -839,9 +865,8 @@ internal fun OpenBandApp(
                 more = listOfNotNull(needEntry, breathingEntry, energyEntry, planEntry, medicineEntry, foodEntry, waterEntry, weightEntry, cycleEntry, streakEntry, timelineEntry, clockEntry, phoneEntry, caloriesEntry, readingsEntry, importEntry, linksEntry, exportEntry),
             )
         }
-        // Out of the way of the keyboard, which only this tab opens without a sheet.
-        if (open == null && (tab != Tab.AI || !WindowInsets.isImeVisible)) Dock(tab, if (assistant == null) Tab.entries - Tab.AI else Tab.entries, { daysBack = 0; tab = it }, { sheet = Sheet.ADD }, Modifier.align(Alignment.BottomCenter))
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (open == null) 84.dp else 0.dp))
+        if (open == null && tab != Tab.AI) TellBar(if (assistant != null) "Tell the assistant" else "Today", { daysBack = 0; tab = home }, { sheet = Sheet.ADD }, Modifier.align(Alignment.BottomCenter))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (open == null) DockHeight + 12.dp else 0.dp))
     }
 
     setSheet()
@@ -850,22 +875,41 @@ internal fun OpenBandApp(
     val close: () -> Unit = { scope.launch { sheetState.hide() }.invokeOnCompletion { sheet = null } }
     ModalBottomSheet({ sheet = null }, sheetState = sheetState, containerColor = LocalPalette.current.surface, contentColor = LocalPalette.current.ink) {
         when (shownSheet) {
-            Sheet.ADD -> AddSheet(
-                listOfNotNull(
-                    assistant?.let { Triple("Tell the assistant", if (voice != null) "Say it or write it in your own words" else "Write it in your own words") { sheet = null; tab = Tab.AI } },
-                    actions?.let { a -> if (a.running == null) Triple("Start a workout", "Time it, with your heart rate zones") { sheet = Sheet.START_WORKOUT } else Triple("See your workout", "One is running now") { sheet = null; page = Page.RUNNING } },
-                    logLift?.let { Triple("Log a lift", "Sets, reps and weight", it) },
-                    Triple("Add to journal", "How you feel, coffee, drinks, a meal") { sheet = Sheet.JOURNAL },
-                    foods?.let { Triple("Food", "In your own words, with calories if you know them") { sheet = null; daysBack = 0; addingFood = true; page = Page.FOOD } },
-                    medicineEntry?.let { Triple("Medicine", "Say what you took, or add one") { sheet = null; it.onOpen() } },
-                    measurements?.let { Triple("Water", "A glass or a bottle") { sheet = Sheet.WATER } },
-                    measurements?.let { Triple("Weight", "In kilograms or pounds") { sheet = Sheet.WEIGHT } },
-                    planActions?.let { Triple("Goal or habit", "And rest, when you are ill or away") { sheet = null; page = Page.PLAN } },
-                    addNight?.let { Triple(if (todayData?.night == null) "Add last night" else "Correct last night", "When you fell asleep and woke up", it) },
-                    Triple("Breathing", "One, three or five slow minutes") { sheet = null; page = Page.BREATHING },
-                ),
-                close,
-            )
+            Sheet.ADD -> {
+                fun leave(go: () -> Unit): () -> Unit = { sheet = null; go() }
+                fun group(name: String, vararg rows: Tile?) = IndexGroup(name, rows.filterNotNull().map { it.copy(onOpen = leave(it.onOpen)) })
+                fun main(name: String, value: String, to: Tab) = Tile(name, value, "") { daysBack = 0; tab = to }
+                val day = todayData
+                val about: () -> Unit = { sheet = Sheet.PROFILE }
+                IndexSheet(
+                    listOfNotNull<Pair<String, () -> Unit>>(
+                        actions?.let { a -> if (a.running == null) Pair("Start a workout") { sheet = Sheet.START_WORKOUT } else Pair("See your workout", leave { page = Page.RUNNING }) },
+                        logLift?.let { Pair("Log a lift", it) },
+                        Pair("Journal") { sheet = Sheet.JOURNAL },
+                        foods?.let { Pair("Add food", leave { daysBack = 0; addingFood = true; page = Page.FOOD }) },
+                        measurements?.let { Pair("Add water") { sheet = Sheet.WATER } },
+                        measurements?.let { Pair("Add weight") { sheet = Sheet.WEIGHT } },
+                        addNight?.let { Pair(if (day?.night == null) "Add last night" else "Correct last night", it) },
+                    ),
+                    listOf(
+                        group("Today", main("Today", day?.let(::recordedText).orEmpty(), Tab.TODAY), timelineEntry, energyEntry, stressEntry, stepsEntry, caloriesEntry, breathingEntry),
+                        group(
+                            "Sleep", main("Sleep", day?.night?.let { duration(it.asleepMs ?: it.inBedMs) } ?: "Not measured", Tab.SLEEP), needEntry,
+                            alarmEntry?.let { Tile("Wake alarm", it.alarm?.takeIf { a -> a.enabled }?.time?.show() ?: "Off", "", it.onOpen) }, clockEntry, phoneEntry,
+                        ),
+                        group("Training", main("Strain", day?.metrics?.strain?.let { "${decimal(it)} of 21" } ?: "Not measured", Tab.STRAIN), trainingEntry, loadEntry, strengthEntry, fitnessEntry),
+                        group("Body", main("Health", if (looksUnusual(readings)) "Unusual" else "Last night", Tab.HEALTH), foodEntry, waterEntry, weightEntry, medicineEntry, cycleEntry, readingsEntry),
+                        group("Over time", planEntry, Tile("Trends", "All days", "") { measure = Measure.SLEEP; trendDays = 14; page = Page.TRENDS }, reportEntry, streakEntry),
+                        group(
+                            "Set up", assistant?.let { Tile("AI setup", if (aiOn) "On" else "Off", "") { page = Page.AI_SETUP } }, reminders?.let { Tile("Reminders", "", "") { page = Page.REMINDERS } },
+                            widget?.let { Tile("Widget", "For your home screen", "", onWidget) }, importEntry, linksEntry, exportEntry,
+                            backups?.let { Tile("Backup", lastCopyText(it.lastSavedMs.collectAsStateWithLifecycle().value, now(), zone), "") { page = Page.BACKUP } },
+                        ).let { if (profile == null) it else IndexGroup(it.name, listOf(Tile("About you", "", "", about)) + it.rows) },
+                    ),
+                    if (news.isEmpty()) null else ({ NewsCard(news.map { n -> n.copy(onOpen = leave(n.onOpen)) }, { seenNews = NEWS; memory.close() }, Modifier.padding(top = 8.dp)) }),
+                    close,
+                )
+            }
             Sheet.JOURNAL -> JournalSheet(if (assistant == null) null else ({ sheet = null; tab = Tab.AI }), close, now) { entry ->
                 close()
                 scope.launch {
@@ -958,7 +1002,7 @@ internal fun OpenBandApp(
                         cycle?.let { Triple(CYCLE_TITLE, if (cycleOn) "On" else "Off, and hidden everywhere else") { sheet = null; page = Page.CYCLE } },
                         linksEntry?.let { Triple(it.title, it.value) { sheet = null; it.onOpen() } },
                         exportEntry?.let { Triple(it.title, "A page for your doctor, or all tables") { sheet = null; it.onOpen() } },
-                        Triple("Your Today screen", "Pick the tiles") { sheet = null; page = Page.TILES },
+                        Triple("Your Today page", "Pick the tiles") { sheet = null; page = Page.TILES },
                     ),
                     shares = healthLinks != null,
                 )
@@ -1021,27 +1065,6 @@ private const val ALL_DAYS = 3660L
 @Composable
 private fun stressPoints(source: DaySource, engine: MetricsEngine, day: DayData?, rows: List<DailyMetrics>): List<StressPoint>? =
     produceState<List<StressPoint>?>(null, source, engine, day, rows) { value = day?.let { source.stress(engine, it, rows) } }.value
-
-@Composable
-private fun Dock(tab: Tab, tabs: List<Tab>, go: (Tab) -> Unit, onAdd: () -> Unit, modifier: Modifier) {
-    val palette = LocalPalette.current
-    val density = LocalDensity.current
-    // The labels share one row, so they stop growing before they no longer fit. TalkBack reads them in full.
-    val capped = Density(density.density, density.fontScale.coerceAtMost(1.15f))
-    Surface(modifier.fillMaxWidth(), color = palette.dock, contentColor = palette.ink, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), shadowElevation = 12.dp) {
-        Row(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-            tabs.forEach { t ->
-                val on = t == tab
-                Surface(selected = on, onClick = { go(t) }, modifier = Modifier.weight(1f).semantics { role = Role.Tab }, shape = RoundedCornerShape(20.dp), color = if (on) t.colour else Color.Transparent, contentColor = if (on) Field.ink else palette.ink) {
-                    Box(Modifier.heightIn(min = 48.dp), Alignment.Center) {
-                        CompositionLocalProvider(LocalDensity provides capped) { Text(t.label, maxLines = 1, softWrap = false, textAlign = TextAlign.Center, style = Type.body.copy(fontSize = Type.small.fontSize, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)) }
-                    }
-                }
-            }
-            GlyphButton(Glyph.PLUS, "Add or start", onAdd, palette.onStrong, background = palette.strong, size = 52.dp)
-        }
-    }
-}
 
 /** Dark icons over the bright fields, light ones over the night field. */
 @Composable

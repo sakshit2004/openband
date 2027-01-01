@@ -36,14 +36,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +64,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -71,9 +75,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
@@ -102,20 +108,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 
-/** The way in on Today, shaped like the field it opens. */
-@Composable
-internal fun AskRow(onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(onOpen, modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = Field.talk, contentColor = Field.talkInk) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
-            Text("How was your day?", style = Type.strong)
-            Text("Tell me in your own words, or ask me", style = Type.small)
-        }
-    }
-}
-
 private val questions = listOf("How did I sleep this week?", "How is my resting heart rate?", "Was my strain higher than usual?")
 
 private const val PAGE = 50
+private const val QUIET_MS = 3 * 60 * MINUTE
 
 /** The text not sent yet, and whether speech may go online. Kept while the person looks at another tab. */
 internal class Composer(text: String = "", online: Boolean = false) {
@@ -136,7 +132,7 @@ internal class Composer(text: String = "", online: Boolean = false) {
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalCoroutinesApi::class)
 @Composable
-internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Composer, scope: CoroutineScope, now: () -> Long, zone: ZoneId, unit: WeightUnit, /** Whether voice messages are recorded, null until asked. */ record: Boolean?, onRecord: (Boolean) -> Unit, /** The next thing it began to send that the person has not read about, one at a time so that none is overlooked. */ newSends: String?, onSendsRead: () -> Unit, onSetup: () -> Unit) {
+internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Composer, scope: CoroutineScope, now: () -> Long, zone: ZoneId, unit: WeightUnit, /** Whether voice messages are recorded, null until asked. */ record: Boolean?, onRecord: (Boolean) -> Unit, /** The next thing it began to send that the person has not read about, one at a time so that none is overlooked. */ newSends: String?, onSendsRead: () -> Unit, /** What the band says, above the chat. */ strip: @Composable () -> Unit, /** What the day looks like so far, null until it is read. */ words: Headline?, insight: Insight?, onInsight: () -> Unit, onMore: () -> Unit, onSetup: () -> Unit) {
     val palette = LocalPalette.current
     val enabled by assistant.enabled.collectAsStateWithLifecycle()
     val answering by assistant.answering.collectAsStateWithLifecycle()
@@ -153,6 +149,9 @@ internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Comp
         failed -= id
         scope.launch { try { if (!work()) failed[id] = problem } finally { storing = null } }
     }
+
+    /** A new day, or a while after the last message, starts with the day and not with an old answer. What was said is above it. */
+    val greets = words != null && !answering && messages.orEmpty().lastOrNull()?.let { now() - it.timeMs > QUIET_MS || Instant.ofEpochMilli(it.timeMs).atZone(zone).toLocalDate() != today } == true
 
     val list = rememberLazyListState()
     val loaded by rememberUpdatedState(messages?.size ?: 0)
@@ -175,27 +174,23 @@ internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Comp
 
     val typing = WindowInsets.isImeVisible
     Surface(Modifier.fillMaxSize(), color = palette.surface, contentColor = palette.ink) {
-        Column(if (typing) Modifier.imePadding() else Modifier.navigationBarsPadding().padding(bottom = DockHeight)) {
-            Surface(Modifier.fillMaxWidth(), color = Field.talk, contentColor = Field.talkInk) {
-                Row(Modifier.statusBarsPadding().padding(start = Gutter, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Assistant", Modifier.semantics { heading() }, style = Type.strong)
-                        Text(if (enabled) "AI is on, through OpenRouter" else "AI is off, all on this phone", style = Type.small)
-                    }
-                    Pill("AI setup", Color.Transparent, Field.talkInk, onSetup)
-                }
-            }
+        Column(if (typing) Modifier.imePadding() else Modifier.navigationBarsPadding()) {
+            Box(Modifier.statusBarsPadding()) { if (!typing) strip() }
             // Not while typing, when there is too little room for it. It stays until it is closed.
             if (enabled && newSends != null && !typing) SendsCard(newSends, onSendsRead, onSetup)
             if (messages != null && messages.isEmpty()) {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Gutter)) {
-                    Welcome(enabled, voice != null, assistant::send, onSetup)
+                    if (words != null && !typing) Text(words.title, Modifier.padding(bottom = 24.dp).semantics { heading() }, style = Type.headline)
+                    Welcome(enabled, assistant::send, onSetup)
                     if (answering) Working()
                 }
             } else {
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, PaddingValues(Gutter), reverseLayout = true) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, PaddingValues(start = Gutter, end = Gutter, top = if (greets) 0.dp else Gutter, bottom = Gutter), reverseLayout = true) {
                     // Always there, so the list stays at the bottom when a message arrives.
                     item("end") { Box(Modifier.heightIn(min = 1.dp)) { if (answering) Working() } }
+                    if (greets) item("greeting") {
+                        Greeting(words, if (voice != null) "Tap the microphone and tell me what you ate, drank, did or how you feel. I fill in the rest." else "Tell me what you ate, drank, did or how you feel. I fill in the rest.", Modifier.fillParentMaxHeight().padding(top = 24.dp, bottom = 4.dp), insight?.title, onInsight)
+                    }
                     items(rows, { if (it is ChatRowItem.Message) it.message.id else "$it" }) { row ->
                         when (row) {
                             is ChatRowItem.Day -> Text(dayName(row.date, today), Modifier.fillMaxWidth().padding(bottom = 16.dp).semantics { heading() }, style = Type.small, color = palette.muted, textAlign = TextAlign.Center)
@@ -216,14 +211,14 @@ internal fun ChatScreen(assistant: Assistant, voice: VoiceInput?, composer: Comp
                     }
                 }
             }
-            ComposerBar(composer, voice, scope, answering, assistant, enabled, record, onRecord)
+            ComposerBar(composer, voice, scope, answering, assistant, enabled, record, onRecord, onMore)
         }
     }
 }
 
 @Composable
 private fun Said(text: String, modifier: Modifier) {
-    Surface(modifier.widthIn(max = 280.dp), shape = RoundedCornerShape(20.dp, 20.dp, 4.dp, 20.dp), color = Field.talk, contentColor = Field.talkInk) {
+    Surface(modifier.widthIn(max = 280.dp), shape = RectangleShape, color = LocalPalette.current.strong, contentColor = LocalPalette.current.onStrong) {
         Text(text, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
     }
 }
@@ -237,7 +232,7 @@ private val retried = setOf(VoiceProblem.OFFLINE, VoiceProblem.FAILED)
 /** Typing, or talking. With nothing typed, the main button is the microphone. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ComposerBar(composer: Composer, voice: VoiceInput?, scope: CoroutineScope, answering: Boolean, assistant: Assistant, enabled: Boolean, record: Boolean?, onRecord: (Boolean) -> Unit) {
+private fun ComposerBar(composer: Composer, voice: VoiceInput?, scope: CoroutineScope, answering: Boolean, assistant: Assistant, enabled: Boolean, record: Boolean?, onRecord: (Boolean) -> Unit, onMore: () -> Unit) {
     val palette = LocalPalette.current
     val activity = LocalActivity.current
     val context = LocalContext.current
@@ -351,17 +346,31 @@ private fun ComposerBar(composer: Composer, voice: VoiceInput?, scope: Coroutine
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 12.dp, top = 8.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
-            OutlinedTextField(
-                composer.text, { composer.text = it }, Modifier.weight(1f), placeholder = { Text(if (voice == null) "Slept around 1, up at 9, tired" else "Talk or type") }, textStyle = Type.body, maxLines = 5,
-                shape = RoundedCornerShape(28.dp), keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        HardLine()
+        Row(Modifier.fillMaxWidth().heightIn(min = DockHeight), verticalAlignment = Alignment.Bottom) {
+            FlatField(
+                composer.text, { composer.text = it }, Modifier.weight(1f), placeholder = { Text(if (voice == null) "Slept around 1, up at 9, tired" else "Talk or type") }, textStyle = Type.lead, maxLines = 5,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences), contentPadding = PaddingValues(start = Gutter, end = 12.dp, top = 20.dp, bottom = 20.dp),
             )
             if (voice != null && composer.text.isBlank()) {
-                GlyphButton(Glyph.MIC, "Talk to the assistant", { mayAsk = true; if (enabled && record == null) { trouble = null; asking = true } else start() }, palette.onStrong, background = palette.strong, size = 60.dp)
+                GlyphButton(Glyph.MIC, "Talk to the assistant", { mayAsk = true; if (enabled && record == null) { trouble = null; asking = true } else start() }, Field.ink, background = Field.heart, size = DockHeight)
             } else {
                 val ready = composer.text.isNotBlank() && !answering
-                GlyphButton(Glyph.SEND, "Send", { assistant.send(composer.text.trim()); composer.text = "" }, if (ready) palette.onStrong else palette.muted, Modifier.padding(bottom = 2.dp), if (ready) palette.strong else palette.panel, 52.dp, ready)
+                GlyphButton(Glyph.SEND, "Send", { assistant.send(composer.text.trim()); composer.text = "" }, if (ready) palette.onStrong else palette.muted, Modifier, if (ready) palette.strong else palette.panel, DockHeight, ready)
             }
+            MoreButton(onMore)
+        }
+    }
+}
+
+/** A text field without a box of its own, since the lines around it are the box. */
+@Composable
+private fun FlatField(text: String, onText: (String) -> Unit, modifier: Modifier, placeholder: @Composable () -> Unit, textStyle: TextStyle, maxLines: Int, keyboardOptions: KeyboardOptions, contentPadding: PaddingValues) {
+    val palette = LocalPalette.current
+    BasicTextField(text, onText, modifier, textStyle = textStyle.copy(color = palette.ink), maxLines = maxLines, keyboardOptions = keyboardOptions, cursorBrush = SolidColor(Field.heart)) { field ->
+        Box(Modifier.padding(contentPadding)) {
+            if (text.isEmpty()) CompositionLocalProvider(LocalContentColor provides palette.muted) { placeholder() }
+            field()
         }
     }
 }
@@ -398,7 +407,7 @@ private fun VoicePanel(state: VoiceState, finishing: Boolean, /** The words come
         levels += state.level.coerceIn(0f, 1f)
         if (levels.size > BARS) levels.removeRange(0, levels.size - BARS)
     }
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), color = Field.talk, contentColor = Field.talkInk) {
+    Surface(Modifier.fillMaxWidth(), shape = RectangleShape, color = Field.talk, contentColor = Field.talkInk) {
         Column(Modifier.padding(horizontal = Gutter, vertical = 16.dp)) {
             val scroll = rememberScrollState()
             LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
@@ -445,18 +454,18 @@ private fun Working() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Welcome(enabled: Boolean, canTalk: Boolean, onAsk: (String) -> Unit, onSetup: () -> Unit) {
+private fun Welcome(enabled: Boolean, onAsk: (String) -> Unit, onSetup: () -> Unit) {
     val palette = LocalPalette.current
     Column {
-        Text("Tell me about your day", Modifier.semantics { heading() }, style = Type.headline)
-        Text((if (canTalk) "Tap the microphone and talk, or write it the way you would say it" else "Write it the way you would say it") + ", for example \"slept around 1 am, woke up 9, tired, had breakfast\". Food, water, weight, sleep, workouts and how you feel are filled in for you. What is clear is saved right away, and you can undo it.", Modifier.padding(top = 10.dp))
-        Text("Or ask about your data", Modifier.padding(top = 24.dp).semantics { heading() }, style = Type.card)
+        Text("Tell me everything.", Modifier.semantics { heading() }, style = Type.section)
+        Text("\"Slept around 1, up at 9, tired. Had eggs and a coffee, then a run.\" Food, water, sleep, workouts and how you feel go where they belong, and you can undo it.", Modifier.padding(top = 8.dp))
+        Text("Or ask.", Modifier.padding(top = 24.dp).semantics { heading() }, style = Type.section)
         FlowRow(Modifier.padding(top = 10.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
             questions.forEach { Pill(it, palette.panel, palette.ink, { onAsk(it) }) }
         }
         if (!enabled) {
             Card(palette.panel, palette.ink, Modifier.padding(top = 24.dp)) {
-                Text("Common phrases already work. With an OpenRouter key it also understands rougher writing and answers more freely.")
+                Text("AI is off, all on this phone. Common phrases already work. With an OpenRouter key it also understands rougher writing and answers more freely.")
                 Pill("Turn on AI", palette.strong, palette.onStrong, onSetup, Modifier.padding(top = 12.dp))
             }
         }
@@ -474,7 +483,13 @@ private fun ReplyBlock(reply: AssistantReply, state: DraftState, last: Boolean, 
     LaunchedEffect(state) { delay(600); settled = true }
     Column(Modifier.fillMaxWidth()) {
         Text(reply.text, if (last) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier, style = Type.lead)
-        if (reply.evidence.isNotEmpty()) Evidence(reply.evidence, Modifier.padding(top = 10.dp))
+        if (reply.evidence.isNotEmpty()) {
+            var open by rememberSaveable { mutableStateOf(false) }
+            Surface({ open = !open }, Modifier.padding(top = 4.dp), color = Color.Transparent, contentColor = palette.muted) {
+                Text(if (open) "Hide what this is based on" else "See what this is based on", Modifier.padding(vertical = 10.dp), style = Type.small.copy(textDecoration = TextDecoration.Underline))
+            }
+            if (open) reply.evidence.forEach { Text(it, Modifier.padding(bottom = 2.dp), style = Type.small, color = palette.muted) }
+        }
         reply.problem?.let { Text(problemText(it), Modifier.padding(top = 8.dp), style = Type.small, color = palette.muted) }
         if (last && reply.problem == AssistantProblem.KEY_REFUSED) Pill("Change the key", palette.panel, palette.ink, onSetup, Modifier.padding(top = 8.dp))
         if (last && reply.choices.isNotEmpty()) {
@@ -512,17 +527,20 @@ private fun Evidence(lines: List<String>, modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DraftCard(draft: DraftText, /** What the cross does. */ action: String, onLeaveOut: (() -> Unit)?) {
     val palette = LocalPalette.current
-    Surface(Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(16.dp), color = palette.panel, contentColor = palette.ink) {
-        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Surface(Modifier.fillMaxWidth().padding(top = 6.dp), shape = RectangleShape, border = edge(), color = palette.panel, contentColor = palette.ink) {
+        Row(Modifier.padding(start = 14.dp, end = 2.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp).semantics(mergeDescendants = true) {}) {
-                Text(draft.title, style = Type.small, color = palette.muted)
-                Text(draft.value, style = Type.strong)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    if (draft.title.isNotEmpty()) Text(draft.title, color = palette.muted)
+                    Text(draft.value, style = Type.strong)
+                }
                 if (draft.detail != null) Text(draft.detail, style = Type.small, color = palette.muted)
             }
-            if (onLeaveOut != null) GlyphButton(Glyph.CLOSE, "$action ${draft.title}, ${draft.value}", onLeaveOut, palette.muted)
+            if (onLeaveOut != null) GlyphButton(Glyph.CLOSE, "$action ${listOf(draft.title, draft.value).filter { it.isNotEmpty() }.joinToString()}", onLeaveOut, palette.muted)
         }
     }
 }
@@ -579,7 +597,7 @@ internal fun AiSetupScreen(assistant: Assistant, enabled: Boolean, zone: ZoneId,
         }
     }
     if (asking) {
-        Confirm("Clear the whole chat?", "All messages are deleted from this phone. That cannot be undone. Journal entries, nights and workouts you saved stay. So does what it remembers about you, which you can delete one by one on this page.", "Clear chat", "Keep it", palette, { asking = false }) {
+        Confirm("Clear the whole chat?", "All messages are deleted from this phone. That cannot be undone. Everything you saved stays, such as journal entries, nights, workouts and goals. So does what it remembers about you, which you can delete one by one on this page.", "Clear chat", "Keep it", palette, { asking = false }) {
             asking = false
             scope.launch { assistant.clearChat(); cleared = true }
         }
@@ -602,7 +620,7 @@ internal fun AiSetupScreen(assistant: Assistant, enabled: Boolean, zone: ZoneId,
             Column(Modifier.navigationBarsPadding().padding(start = Gutter, end = Gutter, top = 24.dp, bottom = 32.dp)) {
                 SectionTitle("What leaves this phone")
                 Text(
-                    "When the assistant is on, what you write or say to it goes to OpenRouter and the AI provider it picks. Up to 12 of the latest messages of this chat go with it, and the results and journal entries that fit, such as your average heart rate around a time you mention. What it remembers about you goes with every message. With every message also go last night's sleep, recovery, heart rate figures, strain, stress and workouts of today, and what you logged today, including food and water. So do the names of the habits you keep an eye on, and whether you are taking a break. Your goals, habit answers and weight go only when they fit. Only providers that don't keep your messages are used. Your heart rate recordings, routes, medicine and cycle log never go. Speech is turned into text on this phone, and the sound is not kept. If your phone can only do that online, the app asks first. Only if you agree to have voice messages recorded does the sound itself go out, to OpenRouter and a transcription provider that promises not to keep it.",
+                    "When the assistant is on, what you write or say to it goes to OpenRouter and the AI provider it picks. Up to 12 of the latest messages of this chat go with it, and the results and journal entries that fit, such as your average heart rate around a time you mention. What it remembers about you goes with every message. With every message also go last night's sleep, recovery, heart rate figures, strain, stress and workouts of today, and what you logged today, including food and water. So do the names of the habits you keep an eye on, and whether you are taking a break. Your goals, habit answers and weight go only when they fit. When you ask it to set something up, your goals, habits, rest days, alarm, reminders, routines and training plan go along too, and whether a trip is planned. If you tell it a blood pressure or glucose reading, those words are sent as well. Readings stored in the app are not. Only providers that don't keep your messages are used. Your heart rate recordings, routes, medicine and cycle log never go. Speech is turned into text on this phone, and the sound is not kept. If your phone can only do that online, the app asks first. Only if you agree to have voice messages recorded does the sound itself go out, to OpenRouter and a transcription provider that promises not to keep it.",
                     Modifier.padding(top = 8.dp),
                 )
                 Text("OpenRouter may charge your account for messages.", Modifier.padding(top = 8.dp), color = palette.muted)

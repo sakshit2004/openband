@@ -10,13 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -37,7 +37,7 @@ internal fun Tiles(tiles: List<Tile>, modifier: Modifier = Modifier) {
         tiles.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
                 pair.forEach { t ->
-                    Surface(t.onOpen, Modifier.weight(1f).fillMaxHeight().heightIn(min = 104.dp), shape = RoundedCornerShape(20.dp), color = palette.panel, contentColor = palette.ink) {
+                    Surface(t.onOpen, Modifier.weight(1f).fillMaxHeight().heightIn(min = 104.dp), shape = RectangleShape, border = edge(), color = palette.panel, contentColor = palette.ink) {
                         Column(Modifier.padding(16.dp)) {
                             Text(t.title, style = Type.strong)
                             Text(t.value, Modifier.padding(top = 4.dp), style = Type.card)
@@ -126,7 +126,7 @@ internal fun HealthTab(
             Tiles(vitalTiles(readings, onMonitor) + Tile("All readings", if (looksUnusual(readings)) "Unusual" else "Last night", "Next to your usual range", onMonitor), Modifier.padding(top = 12.dp))
 
             SectionTitle("Stress through the day", Modifier.padding(top = 28.dp))
-            Surface(stressTile.onOpen, Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(20.dp), color = palette.panel, contentColor = palette.ink) {
+            Surface(stressTile.onOpen, Modifier.fillMaxWidth().padding(top = 12.dp), shape = RectangleShape, border = edge(), color = palette.panel, contentColor = palette.ink) {
                 Column(Modifier.padding(16.dp)) {
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                         Text(stressTile.value, style = Type.card)

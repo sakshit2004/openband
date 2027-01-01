@@ -91,7 +91,7 @@ internal fun lateCoffee(clock: BodyClock, journal: List<JournalEntry>, zone: Zon
 @Composable
 private fun DayStrip(clock: BodyClock, modifier: Modifier = Modifier) = Column(modifier) {
     Canvas(Modifier.fillMaxWidth().height(44.dp).semantics { contentDescription = "Asleep ${clock.usualAsleep.show()} to ${clock.usualWake.show()}, daylight ${clock.lightFrom.show()} to ${clock.lightTo.show()}, dim light from ${clock.dimFrom.show()}" }) {
-        val r = CornerRadius(6.dp.toPx())
+        val r = CornerRadius.Zero
         drawRoundRect(Field.nightPanel, cornerRadius = r)
         fun part(from: LocalTime, to: LocalTime, colour: Color) = stripParts(from, to).forEach { (a, b) -> drawRoundRect(colour, Offset(a * size.width, 0f), Size((b - a) * size.width, size.height), r) }
         part(clock.dimFrom, clock.usualAsleep, dim)
@@ -107,7 +107,7 @@ private fun DayStrip(clock: BodyClock, modifier: Modifier = Modifier) = Column(m
 private fun Line(colour: Color, title: String, value: String, note: String? = null) {
     HorizontalDivider(color = Field.nightRule)
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(12.dp)) {
-        Canvas(Modifier.padding(top = 5.dp).size(14.dp)) { drawRoundRect(colour, cornerRadius = CornerRadius(4.dp.toPx())) }
+        Canvas(Modifier.padding(top = 5.dp).size(14.dp)) { drawRoundRect(colour, cornerRadius = CornerRadius.Zero) }
         Column(Modifier.weight(1f)) {
             Text(title, style = Type.strong)
             if (note != null) Text(note, style = Type.small)
@@ -293,7 +293,7 @@ internal fun ScreenTimeScreen(nights: List<ScreenTime?>, today: LocalDate, onBac
                 Text("Last two weeks", Modifier.padding(top = 28.dp).semantics { heading() }, style = Type.section)
                 Text(screenAverage(nights), Modifier.padding(top = 4.dp))
                 if (nights.any { it != null }) {
-                    Bars(nights.map { it?.minutes }, 120.dp, "Phone use before each of the last 14 nights", Modifier.padding(top = 16.dp), Field.asleep, dim, at = { "Night to ${dayText(today.minusDays(nights.size - 1L - it))}" }, missing = "Not known") { "$it min" }
+                    Bars(nights.map { it?.minutes }, 120.dp, "Phone use before each of the last 14 nights", Modifier.padding(top = 16.dp), Field.asleep, dim, at = { "Night to ${dayText(today.minusDays(nights.size - 1L - it))}" }, missing = { "Not known" }) { "$it min" }
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
                         Text(today.minusDays(nights.size - 1L).show("d MMM"), style = Type.small)
                         Text("Last night", style = Type.small)
