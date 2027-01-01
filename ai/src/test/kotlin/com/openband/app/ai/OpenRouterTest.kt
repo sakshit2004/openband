@@ -55,10 +55,18 @@ class OpenRouterTest {
     }
 
     @Test fun `a recording goes only to those that keep nothing`() = runBlocking {
-        answer = """{"text":"hi there","usage":{"seconds":1}}"""
-        assertEquals("hi there", OpenRouter(Keys("k"), "m", base).transcribe(byteArrayOf(1, 2, 3)))
-        assertContains(got, "\"data\":\"AQID\""); assertContains(got, "\"zdr\":true"); assertContains(got, "voxtral")
-        status = 502; assertFailsWith<ModelException> { OpenRouter(Keys("k"), "m", base).transcribe(byteArrayOf(1)) }; assertContains(got, "nemotron")
+        suspend fun heard() = OpenRouter(Keys("k"), "m", base).transcribe(byteArrayOf(1, 2, 3))
+        answer = """{"choices":[{"finish_reason":"stop","message":{"content":" hi there "}}]}"""
+        assertEquals("hi there", heard())
+        assertContains(got, "\"data\":\"AQID\""); assertContains(got, "\"zdr\":true"); assertContains(got, "\"data_collection\":\"deny\""); assertContains(got, OpenRouter.LISTENING_MODEL)
+        answer = """{"choices":[{"message":{"content":"[silence]"}}]}"""; assertEquals("", heard())
+        // No words or only a part of them: the second model gets the same recording.
+        for (bad in listOf("""{"message":{"content":null}}""", """{"finish_reason":"length","message":{"content":"hi"}}""")) {
+            answer = """{"text":"all of it","choices":[$bad]}"""; assertEquals("all of it", heard())
+            assertContains(got, OpenRouter.SPEECH_MODEL); assertContains(got, "\"data\":\"AQID\""); assertContains(got, "\"zdr\":true")
+        }
+        status = 502; assertFailsWith<ModelException> { heard() }; assertContains(got, OpenRouter.SPEECH_MODEL)
+        status = 402; assertFailsWith<ModelException> { heard() }; assertContains(got, OpenRouter.LISTENING_MODEL)
     }
 
     @Test fun `problems are told apart`() = runBlocking {
