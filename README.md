@@ -17,7 +17,8 @@ and check the terms that apply to you.
 - Logs workouts, meals, medicine, habits, weight and a journal.
 - Buzzes the band as a silent alarm. This is not confirmed on a real band yet.
 - Reads a WHOOP export you downloaded yourself, so older days stay visible.
-- Has an optional assistant that uses your own [OpenRouter](https://openrouter.ai) key.
+- Has an optional assistant that uses your own [OpenRouter](https://openrouter.ai) key. Tell it about your day, by voice or in
+  writing, and it fills in meals, workouts, sleep, water, weight and habits.
 
 ## What it can't do
 
