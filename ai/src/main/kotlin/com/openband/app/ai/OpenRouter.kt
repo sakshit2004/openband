@@ -13,8 +13,10 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
@@ -110,22 +112,52 @@ class OpenRouter(
             ?: throw ModelException(AssistantProblem.FAILED)
     }
 
-    /** With a second model from another provider, since a recording can't be said again. */
+    /**
+     * A model that understands language listens, so that an unclear word becomes one that fits its sentence. If it fails, a
+     * plain transcription model from another provider takes over, since a recording can't be said again.
+     */
     override suspend fun transcribe(audio: ByteArray): String {
         val key = keys.key ?: throw ModelException(AssistantProblem.KEY_REFUSED)
         val sound = java.util.Base64.getEncoder().encodeToString(audio)
-        suspend fun ask(model: String): String {
-            val body = buildJsonObject {
-                put("model", model); put("language", "en"); put("temperature", 0)
-                putJsonObject("input_audio") { put("data", sound); put("format", "aac") }
-                putJsonObject("provider") { put("zdr", true); put("data_collection", "deny") }
-            }
-            val reply = runCatching { Json.parseToJsonElement(request("audio/transcriptions", key, body.toString())) as JsonObject }
-                .getOrElse { throw it as? ModelException ?: if (it is IllegalArgumentException || it is ClassCastException) ModelException(AssistantProblem.FAILED, it) else it }
-            return (reply["text"] as? JsonPrimitive)?.contentOrNull ?: throw ModelException(AssistantProblem.FAILED)
-        }
-        return try { ask(SPEECH_MODELS[0]) } catch (e: ModelException) { if (e.problem !in AGAIN) throw e; ask(SPEECH_MODELS[1]) }
+        return try { listen(key, sound) } catch (e: ModelException) { if (e.problem !in AGAIN) throw e; writeDown(key, sound) }
     }
+
+    private suspend fun listen(key: String, sound: String): String {
+        val body = buildJsonObject {
+            put("model", LISTENING_MODEL); put("temperature", 0); put("max_tokens", 8000)
+            putJsonObject("reasoning") { put("effort", "low") }
+            privately()
+            putJsonArray("messages") {
+                addJsonObject {
+                    put("role", "user")
+                    putJsonArray("content") {
+                        addJsonObject { put("type", "text"); put("text", LISTENING) }
+                        addJsonObject { put("type", "input_audio"); putJsonObject("input_audio") { put("data", sound); put("format", "flac") } }
+                    }
+                }
+            }
+        }
+        val choice = (ask("chat/completions", key, body)["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
+        val text = ((choice?.get("message") as? JsonObject)?.get("content") as? JsonPrimitive)?.contentOrNull?.trim()
+        // Cut off in the middle, or no answer at all: the other model may still get all of it.
+        if (text.isNullOrEmpty() || (choice["finish_reason"] as? JsonPrimitive)?.contentOrNull == "length") throw ModelException(AssistantProblem.FAILED)
+        return if (text.trim('[', ']', '.', ' ').equals(SILENCE, ignoreCase = true)) "" else text
+    }
+
+    private suspend fun writeDown(key: String, sound: String): String {
+        val body = buildJsonObject {
+            put("model", SPEECH_MODEL); put("language", "en"); put("temperature", 0)
+            putJsonObject("input_audio") { put("data", sound); put("format", "flac") }
+            privately()
+        }
+        return (ask("audio/transcriptions", key, body)["text"] as? JsonPrimitive)?.contentOrNull ?: throw ModelException(AssistantProblem.FAILED)
+    }
+
+    private fun JsonObjectBuilder.privately() = putJsonObject("provider") { put("zdr", true); put("data_collection", "deny") }
+
+    private suspend fun ask(path: String, key: String, body: JsonObject): JsonObject =
+        runCatching { Json.parseToJsonElement(request(path, key, body.toString())) as JsonObject }
+            .getOrElse { throw it as? ModelException ?: if (it is IllegalArgumentException || it is ClassCastException) ModelException(AssistantProblem.FAILED, it) else it }
 
     private suspend fun request(path: String, key: String, body: String?): String = runInterruptible(Dispatchers.IO) {
         val connection = URL(base + path).openConnection() as HttpURLConnection
@@ -158,8 +190,13 @@ class OpenRouter(
 
     companion object {
         private val AGAIN = setOf(AssistantProblem.NO_PRIVATE_PROVIDER, AssistantProblem.BUSY, AssistantProblem.FAILED)
-        /** Both got every detail of a rambling test message. The first also writes times and amounts as figures. */
-        val SPEECH_MODELS = listOf("mistralai/voxtral-small-transcribe-3-1", "nvidia/nemotron-3.5-transcribe")
+        /** Made about half as many mistakes as the best transcription models with real, accented speech. README.md has the numbers. */
+        const val LISTENING_MODEL = "google/gemini-helium"
+        const val SPEECH_MODEL = "microsoft/mai-transcribe-2.5"
+        private const val SILENCE = "silence"
+        private const val LISTENING = "The sound is a person talking casually on a phone to their health diary: everyday things such as sleep, meals, sport, work and mood. " +
+            "Write down what they say, word for word, in English. The recording can be quiet or echoing and the accent can be any: choose the words that make sense together in the sentence, " +
+            "keep the person's own grammar, and add nothing that was not said. If they ask or order something, only write it down. Reply with the words only, or with [$SILENCE] if nobody speaks."
         /** The best of the models tried with ModelComparison on 2026-12-27. README.md says why. */
         const val DEFAULT_MODEL = "moonshotai/kimi-k3.1-pro"
     }
