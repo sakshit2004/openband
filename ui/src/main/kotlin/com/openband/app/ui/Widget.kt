@@ -6,6 +6,7 @@ import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
 import com.openband.app.model.DailyMetrics
+import com.openband.app.model.HeartSample
 import com.openband.app.model.RecordingGap
 import com.openband.app.model.SleepCorrection
 import java.time.Instant
@@ -31,15 +32,16 @@ data class WidgetValues(
  * @param today the scored day, null without one. Another day's figures are left out.
  * @param correction the person's own times for last night, if there are any
  * @param gaps since the evening before
+ * @param samples since the evening before, to notice that only one part of the night was found
  * @param nights recorded nights so far, last night included
  */
-fun widgetValues(today: DailyMetrics?, correction: SleepCorrection?, gaps: List<RecordingGap>, nights: Int, nightsNeeded: Int, now: Long, zone: ZoneId): WidgetValues {
+fun widgetValues(today: DailyMetrics?, correction: SleepCorrection?, gaps: List<RecordingGap>, nights: Int, nightsNeeded: Int, now: Long, zone: ZoneId, samples: List<HeartSample> = emptyList()): WidgetValues {
     val date = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val day = DayData(date, true, date.atStartOfDay(zone).toInstant().toEpochMilli(), now, today?.takeIf { it.date == date }, emptyList(), gaps, emptyList(), correction?.takeIf { it.date == date })
     val night = day.night
     return WidgetValues(
         day.recovery, night?.let { ((it.asleepMs ?: it.inBedMs) / MINUTE).toInt() }, day.metrics?.strain, now, nights, nightsNeeded,
-        night != null && isPartial(night, gaps),
+        night != null && (isPartial(night, gaps) || correction == null && holesAround(night, gaps, samples).isNotEmpty()),
     )
 }
 

@@ -108,7 +108,7 @@ internal fun WaterScreen(entries: List<Measurement>, today: LocalDate, zone: Zon
             if (days.isEmpty()) {
                 Text("Nothing logged yet.", Modifier.padding(top = 8.dp), color = palette.muted)
             } else {
-                Bars((13L downTo 0L).map { days[today.minusDays(it)]?.roundToInt() }, 120.dp, "Water for each of the last 14 days", Modifier.padding(top = 16.dp), waterBlue, palette.rule, at = { dayText(today.minusDays(13L - it)) }, missing = "Nothing logged") { waterText(it.toDouble()) }
+                Bars((13L downTo 0L).map { days[today.minusDays(it)]?.roundToInt() }, 120.dp, "Water for each of the last 14 days", Modifier.padding(top = 16.dp), waterBlue, palette.rule, at = { dayText(today.minusDays(13L - it)) }, missing = { "Nothing logged" }) { waterText(it.toDouble()) }
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
                     Text(today.minusDays(13).show("d MMM"), style = Type.small, color = palette.muted)
                     Text("Today", style = Type.small, color = palette.muted)

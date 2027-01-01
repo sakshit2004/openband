@@ -103,7 +103,7 @@ internal fun TodayScreen(
                 night?.let { duration(it.asleepMs ?: it.inBedMs) } ?: NONE,
                 when {
                     night == null -> "Not measured"
-                    isPartial(night, day.gaps) -> "Part of the night"
+                    day.partial -> "Part of the night"
                     night.asleepMs == null -> "Whole night"
                     else -> "Asleep"
                 },

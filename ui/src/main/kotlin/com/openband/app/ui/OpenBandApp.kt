@@ -619,7 +619,7 @@ internal fun OpenBandApp(
         }
         Page.STEPS -> if (steps != null) {
             StatusBarIcons(light = false)
-            StepsScreen(stepsAccess, stepHours, today, zone, steps::askPermission, closePage)
+            StepsScreen(stepsAccess, stepHours, today, Instant.ofEpochMilli(now()).atZone(zone).hour, zone, steps::askPermission, closePage)
             return@BandTheme
         }
         Page.STRENGTH -> if (lifts != null && logLift != null) {
@@ -839,7 +839,7 @@ internal fun OpenBandApp(
                             today.show("EEE d MMM"), liveData?.bpm,
                             listOf(
                                 BandFigure("Recovery", todayData?.recovery?.let(::whole), recoveryReason(recorded)) { measure = Measure.RECOVERY; trendDays = 14; page = Page.TRENDS },
-                                BandFigure("Sleep", todayData?.night?.let { n -> duration(n.asleepMs ?: n.inBedMs) }, "Not measured") { daysBack = 0; tab = Tab.SLEEP },
+                                BandFigure(if (todayData?.partial == true) "Sleep, part" else "Sleep", todayData?.night?.let { n -> duration(n.asleepMs ?: n.inBedMs) }, "Not measured") { daysBack = 0; tab = Tab.SLEEP },
                                 BandFigure("Strain", todayData?.metrics?.strain?.let(::decimal), strainReason(profile, recorded)) { daysBack = 0; tab = Tab.STRAIN },
                             ),
                             { daysBack = 0; tab = Tab.TODAY }, { live = true },

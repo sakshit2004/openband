@@ -91,7 +91,7 @@ private fun RestingChart(points: List<FitnessPoint>) {
             (stroke + (1 - (p.restingHr - base) / span) * (size.height - 2 * stroke)).toFloat(),
         )
     }
-    val readings = Readings(points.size, { size, i -> dot(size, points[i]).let { Place(it.x, it.y) } }) { Reading("${decimal(points[it].restingHr)} bpm", dayText(points[it].date)) }
+    val readings = Readings(points.size, { size, i -> dot(size, points[i]).let { Place(it.x, it.y) } }) { Reading("${decimal(points[it].restingHr)} bpm", "Middle of 14 nights, to ${dayText(points[it].date)}") }
     Chart(140.dp, "Resting heart rate, from ${whole(low)} to ${whole(high)} bpm", Modifier.padding(top = 20.dp), readings) {
         val stroke = 2.5.dp.toPx()
         fun at(p: FitnessPoint) = dot(size, p)

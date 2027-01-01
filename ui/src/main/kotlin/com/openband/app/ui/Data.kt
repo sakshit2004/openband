@@ -67,7 +67,12 @@ internal data class DayData(
     val correction: SleepCorrection? = null,
     /** The person said the automatic times are right. */
     val confirmed: Boolean = false,
+    /** See [holesAround]. Empty once the person gave or confirmed the times. */
+    val holesAround: List<RecordingGap> = emptyList(),
 ) {
+    /** A good part of the night is missing. */
+    val partial: Boolean get() = holesAround.isNotEmpty() || night?.let { isPartial(it, gaps) } == true
+
     /** True until the app has scored the night with the person's times. A night without any recording stays so. */
     val unscored: Boolean
         get() = correction != null && (metrics?.sleep?.startMs != correction.startMs || metrics.sleep?.endMs != correction.endMs)
@@ -118,7 +123,12 @@ internal class DaySource(
                 val confirmed = correction == null && metrics?.sleep?.let { isConfirmed(it, confirmations) } == true
                 val isToday = date == today()
                 val endMs = if (isToday) now() else nextMs
-                DayData(date, isToday, startMs, endMs, metrics, workouts, store.gaps(eveningMs, endMs), store.samples(startMs, endMs), correction, confirmed)
+                val gaps = store.gaps(eveningMs, endMs)
+                val samples = store.samples(eveningMs, endMs)
+                DayData(
+                    date, isToday, startMs, endMs, metrics, workouts, gaps, samples.filter { it.timeMs >= startMs }, correction, confirmed,
+                    metrics?.sleep?.takeIf { correction == null && !confirmed }?.let { holesAround(it, gaps, samples) }.orEmpty(),
+                )
             }
             .flowOn(work)
     }
