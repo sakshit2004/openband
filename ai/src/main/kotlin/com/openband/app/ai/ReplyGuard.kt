@@ -13,8 +13,11 @@ internal object ReplyGuard {
     /** [text] is null when [problem] says why it was refused. */
     data class Checked(val text: String?, val used: List<Fact>, val problem: String?)
 
-    /** @param theirs what the person said, and anything else with figures that may be repeated */
-    fun check(reply: String, facts: List<Fact>, theirs: String = ""): Checked {
+    /**
+     * @param theirs what the person said, and anything else with figures that may be repeated
+     * @param filledIn whether the app stores what they said by itself, so that saying so is true
+     */
+    fun check(reply: String, facts: List<Fact>, theirs: String = "", filledIn: Boolean = false): Checked {
         val known = facts.associateWith { figures(it.text) }
         val allowed = known.values.flatten() + figures(theirs)
         val text = markRounded(reply.trim().replace("*", "").replace(Regex("\\s*\u2014\\s*"), ", "), allowed)
@@ -31,11 +34,12 @@ internal object ReplyGuard {
             else -> parts.firstNotNullOfOrNull { s ->
                 CAUSE.find(s)?.takeIf { !HEDGE.containsMatchIn(s) && !general(s) }?.let { "claimed a proven cause (\"${it.value}\")" }
                     ?: DIAGNOSIS.find(s)?.takeIf { !(it.value.lowercase() in theirs.lowercase() && UNSURE.containsMatchIn(s)) }?.let { "gave a diagnosis (\"${it.value}\")" }
-            } ?: BANNED.firstNotNullOfOrNull { (why, r) -> r.find(text)?.let { "$why (\"${it.value}\")" } }
+            } ?: BANNED.filterNot { filledIn && it === SAVED }.firstNotNullOfOrNull { (why, r) -> r.find(text)?.let { "$why (\"${it.value}\")" } }
         }
         if (problem != null) return Checked(null, emptyList(), problem)
         val used = known.filterValues { list -> list.any { k -> own.any { it.fits(k) } } }.keys.toList()
-        return Checked(text, used.ifEmpty { facts }, null)
+        // The background is in every reply, so it is shown only when it was used.
+        return Checked(text, used.ifEmpty { facts.filterNot { it.id.startsWith("now.") } }, null)
     }
 
     /** "You slept 5 hours" for 5 h 12 min becomes "about 5 hours". */
@@ -145,6 +149,7 @@ internal object ReplyGuard {
         "%" to setOf("%", "percent"), "bpm" to setOf("bpm"), "ms" to setOf("ms", "milliseconds"), "mg" to setOf("mg"),
         "h" to setOf("h", "hr", "hrs", "hour", "hours"), "min" to setOf("min", "mins", "minute", "minutes"),
         "points" to setOf("point", "points"), "days" to setOf("day", "days", "night", "nights"), "drinks" to setOf("drink", "drinks"),
+        "kcal" to setOf("kcal", "calories", "calorie", "cals"), "g" to setOf("g", "grams", "gram"),
         "l" to setOf("litre", "litres", "liter", "liters"), "ml" to setOf("ml"), "kg" to setOf("kg", "kilos", "kilograms"),
     )
     private val UNIT = UNITS.values.flatten().sortedByDescending { it.length }.joinToString("|")
@@ -159,10 +164,12 @@ internal object ReplyGuard {
     private val UP = Regex("\\b(above|higher|more|longer|later|over|up)\\b", RegexOption.IGNORE_CASE)
     private val DOWN = Regex("\\b(below|lower|less|shorter|earlier|under|down|short of)\\b", RegexOption.IGNORE_CASE)
     private fun words(s: String) = Regex("\\b($s)\\b", RegexOption.IGNORE_CASE)
+    private val SAVED = "said that something is saved, which it isn't" to words("(?:I've|I have|I|it's|that's|all) (?:just |now |all |been )?(?:saved|logged|added|noted down|recorded)|I(?:'ll| will) (?:save|log|add)")
     private val BANNED = listOf(
         "had a figure in words" to words("twice|doubled?|tripled?|halved|(?:thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)[\\s-]+(?:\\w+[\\s-]+)?(?:$UNIT)"),
         "claimed that something was proven" to words("proves|proven"),
-        "said that something is saved, which it isn't" to words("(?:I've|I have|I|it's|that's|all) (?:just |now |all |been )?(?:saved|logged|added|noted down|recorded)|I(?:'ll| will) (?:save|log|add|remind|wake)"),
+        SAVED,
+        "offered what you can't do" to words("I(?:'ll| will) (?:remind|wake)"),
     )
     private val CAUSE = words("caus(?:es|ed|ing)|because of|due to|leads? to|led to|results? in|resulted in")
     /** Said as likely, not as proven. */

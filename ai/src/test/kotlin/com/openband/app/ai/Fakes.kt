@@ -71,6 +71,27 @@ internal class FakeMeasurements : MeasurementStore {
     override fun measurements(kind: String, startMs: Long, endMs: Long) = all.map { l -> l.filter { it.kind == kind && it.timeMs in startMs until endMs } }
 }
 
+/** Keeps the words in the journal, like the app. */
+internal class FakeFoods(private val store: FakeStore) : FoodLog {
+    val numbers = mutableMapOf<Long, FoodNumbers>()
+    override fun foods(startMs: Long, endMs: Long) = flowOf(store.journal.filter { it.kind == JournalKind.MEAL && it.timeMs in startMs until endMs }.map { FoodEntry(it.timeMs, it.note.orEmpty(), numbers[it.id], it.id) })
+    override suspend fun saveFood(entry: FoodEntry): Long {
+        if (entry.id != 0L) deleteFood(entry.id)
+        return store.addJournalEntry(JournalEntry(entry.timeMs, JournalKind.MEAL, 1.0, entry.what)).also { id -> entry.numbers?.let { numbers[id] = it } }
+    }
+    override suspend fun deleteFood(id: Long) { store.deleteJournalEntry(id); numbers.remove(id) }
+}
+
+internal class FakeStrength(private val store: FakeStore) : StrengthStore {
+    private val all = MutableStateFlow(emptyList<StrengthSet>())
+    private var ids = 0L
+    val left get() = all.value.filter { s -> store.logged.any { it.id == s.workoutId } }
+    override suspend fun saveSet(set: StrengthSet): Long { val id = if (set.id == 0L) ++ids else set.id; all.value = all.value.filter { it.id != id } + set.copy(id = id); return id }
+    override suspend fun deleteSet(id: Long) { all.value = all.value.filter { it.id != id } }
+    override fun setsOf(workoutId: Long) = flowOf(left.filter { it.workoutId == workoutId })
+    override fun sets(startMs: Long, endMs: Long) = flowOf(left.filter { it.timeMs in startMs until endMs })
+}
+
 internal class FakePlans(vararg names: String) : PlanStore {
     val habits = MutableStateFlow(names.mapIndexed { i, n -> Habit(n, 0, id = i + 1L) })
     val answers = MutableStateFlow(emptyList<HabitAnswer>())

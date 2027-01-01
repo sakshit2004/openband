@@ -2,10 +2,13 @@ package com.openband.app.ai
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.net.ConnectivityManager
 import android.os.Bundle
 import android.speech.ModelDownloadListener
 import android.speech.RecognitionListener
@@ -22,26 +25,37 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Speech to text with the recognizer that runs on the phone itself. The one that may go online is used only when the
- * person has agreed to it. English only, like the rest of the assistant.
+ * Speech to text. When the person has agreed to it, the whole message is recorded and [transcriber] turns it into text
+ * in one go. Otherwise the recognizer that runs on the phone itself does it in short rounds, or the one that may go
+ * online, which needs an agreement of its own. English only, like the rest of the assistant.
  */
-class PhoneVoice(private val context: Context) : VoiceInput {
+class PhoneVoice(private val context: Context, private val transcriber: Transcriber? = null) : VoiceInput {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val dictation = Dictation(scope, System::currentTimeMillis)
+    private val current = MutableStateFlow<VoiceState>(VoiceState.Off)
+    private val dictation = Dictation(scope, current, System::currentTimeMillis)
+    private val recording = WholeMessage(scope, current, System::currentTimeMillis)
     private var preparing: Job? = null
 
-    override val state: StateFlow<VoiceState> get() = dictation.state
+    override val state: StateFlow<VoiceState> = current.asStateFlow()
 
-    override fun start(allowOnline: Boolean) {
-        if (dictation.active) return
+    init { (context.applicationContext as? Application)?.registerActivityLifecycleCallbacks(Leaving(scope) { recording.endedBy(VoiceProblem.MICROPHONE_BUSY) }) }
+
+    override fun start(allowOnline: Boolean, record: Boolean) {
+        if (dictation.active || recording.active) return
+        recording.cancel()
         when {
             context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED -> dictation.problem(VoiceProblem.NO_PERMISSION)
+            // Without a network, the phone's own recognizer still works.
+            record && transcriber != null && (transcriber as? LanguageModel)?.enabled?.value != false && online() -> recording.start(PhoneMicrophone { work -> context.mainExecutor.execute(work) }, transcriber)
             allowOnline && SpeechRecognizer.isRecognitionAvailable(context) -> {
                 val language = wanted().first()
                 dictation.start { AndroidRecognizer(SpeechRecognizer.createSpeechRecognizer(context), intent(language)) }
@@ -58,13 +72,18 @@ class PhoneVoice(private val context: Context) : VoiceInput {
         }
     }
 
+    override suspend fun again(): String? = recording.again()
+
     override suspend fun finish(): String? {
+        if (recording.active) return recording.finish()
         // Nothing can have been said while the speech model was still on its way.
         if (preparing?.isActive == true) { preparing?.cancel(); dictation.problem(VoiceProblem.NOTHING_HEARD); return null }
         return dictation.finish()
     }
 
-    override fun cancel() { preparing?.cancel(); dictation.cancel() }
+    override fun cancel() { preparing?.cancel(); dictation.cancel(); recording.cancel() }
+
+    private fun online() = context.getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
 
     private fun elsewhere() = if (SpeechRecognizer.isRecognitionAvailable(context)) VoiceProblem.ONLINE_ONLY else VoiceProblem.NOT_AVAILABLE
 
@@ -137,6 +156,19 @@ class PhoneVoice(private val context: Context) : VoiceInput {
         const val DOWNLOAD_MS = 10 * 60_000L
         const val PAUSE_MS = 5_000
     }
+}
+
+/** Calls [onLeave] when the app goes to the background, but not when folding or turning the phone rebuilds its screen. */
+private class Leaving(private val scope: CoroutineScope, private val onLeave: () -> Unit) : Application.ActivityLifecycleCallbacks {
+    private var shown = 0
+    private var wait: Job? = null
+    override fun onActivityStarted(activity: Activity) { shown++; wait?.cancel() }
+    override fun onActivityStopped(activity: Activity) { if (--shown <= 0) { shown = 0; wait?.cancel(); wait = scope.launch { delay(1_500); onLeave() } } }
+    override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+    override fun onActivityResumed(activity: Activity) = Unit
+    override fun onActivityPaused(activity: Activity) = Unit
+    override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+    override fun onActivityDestroyed(activity: Activity) = Unit
 }
 
 private class AndroidRecognizer(private val recognizer: SpeechRecognizer, private val intent: Intent) : Recognizer {

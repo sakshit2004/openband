@@ -12,6 +12,8 @@ internal data class TalkEvent(
     val pieces: List<Piece>? = null,
     /** [pieces] replace earlier ones about the same thing. */
     val corrects: Boolean = false,
+    /** The place of the entry that the only one of [pieces] changes. */
+    val over: Int? = null,
     val answer: String? = null,
     /** Which entry the [answer] is for. null means the one that was being asked about. */
     val to: Int? = null,
@@ -41,7 +43,7 @@ internal class Talk(private val recorded: suspend (Clock) -> Recorded) {
                 val known = recorded(clock)
                 for (piece in event.pieces) {
                     val new = Entry(piece, clock, known)
-                    val old = if (event.corrects) entries.indexOfFirst { it.piece.topic == piece.topic } else -1
+                    val old = if (event.over != null) event.over.takeIf { it in entries.indices } ?: -1 else if (event.corrects) entries.indexOfFirst { it.piece.topic == piece.topic } else -1
                     if (old >= 0) { new.inherit(entries[old]); entries[old] = new } else entries += new
                 }
                 // "Another coffee, same size" has the amount of the one before.
