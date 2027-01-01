@@ -832,7 +832,7 @@ internal fun OpenBandApp(
                     { sheet = Sheet.PROFILE }, onDate,
                 )
             }
-            Tab.AI -> assistant?.let { ChatScreen(it, voice, composer, scope, now, zone, unit, record, onRecord, SENDS.getOrNull(sendsRead), { readSends(sendsRead + 1) },
+            Tab.AI -> assistant?.let { ChatScreen(it, voice, composer, scope, now, zone, unit, record, onRecord, unreadSends(sendsRead), { readSends(SENDS.size) },
                 strip = {
                     Column {
                         BandStrip(

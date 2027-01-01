@@ -29,9 +29,16 @@ internal const val NEWS = 8
 internal val SENDS = listOf(
     "What the assistant sends has changed. To compare your day with your band, it now also sends the results that fit what you tell it, such as your average heart rate around a time you mention. Your heart rate recordings still never leave this phone.",
     "The assistant now remembers lasting things you tell it about yourself, such as your routine or a goal. The list is kept on this phone and goes to OpenRouter with every message. You can see and delete it in the AI setup.",
-    "The assistant now saves what you tell it by itself, and sends more to compare it with your band. With every message also go last night's sleep, recovery, heart rate figures, strain, stress and workouts of today, and what you logged today, including food and water. So do the names of the habits you keep an eye on, and whether you are taking a break. Your goals, habit answers and weight go only when they fit. Heart rate recordings, routes, medicine and your cycle log never go.",
+    "The assistant now saves what you tell it by itself, and sends more to compare it with your band. With every message also go last night's sleep, recovery, heart rate figures, strain, stress, steps and workouts of today, and what you logged today, including food and water. So do the names of the habits you keep an eye on, and whether you are taking a break. Your goals, habit answers and weight go only when they fit. Heart rate recordings, routes, medicine and your cycle log never go.",
     "You can now set things up by telling the assistant. When you ask it to set something up, your goals, habits, rest days, alarm, reminders, routines and training plan go along too, and whether a trip is planned. If you tell it a blood pressure or glucose reading, those words are sent as well. Readings stored in the app are not.",
+    "An earlier note left something out: if your phone counts your steps, today's number also goes to OpenRouter with every message.",
 )
+
+/** All of [SENDS] in one, for a person who missed more than one. Change it together with them. */
+internal const val SENDS_ALL = "The assistant now sends more to OpenRouter.\nAlways: last night's sleep, recovery and heart rate figures, today's strain, stress, steps, workouts and log with food and water, habit names, breaks, and what it remembers about you.\nWhen it fits: other results and journal entries, goals, habit answers, weight.\nTo set something up: also rest days, alarm, reminders, routines, training plan, and whether a trip is planned.\nNever, unless you tell it yourself: routes, medicine, cycle log, stored blood pressure or glucose. Heart rate recordings never go."
+
+/** The next thing to read, null when the person has read it all. */
+internal fun unreadSends(read: Int): String? = if (SENDS.size - read > 1) SENDS_ALL else SENDS.getOrNull(read)
 
 /** @param since the [NEWS] it came with, so that a person sees only what they have not closed yet */
 internal data class NewsItem(val since: Int, val title: String, val text: String, val onOpen: () -> Unit)

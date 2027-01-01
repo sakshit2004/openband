@@ -106,16 +106,17 @@ internal fun LoadScreen(load: TrainingLoad?, rows: List<DailyMetrics>, today: Lo
             Text(recoveryText(load?.recoveryHours), Modifier.padding(top = 8.dp), style = Type.card)
             Text("A rough guide. How strain and the next day's recovery go together is weak, so trust how you feel first.", Modifier.padding(top = 6.dp), style = Type.small, color = palette.muted)
             SectionTitle("Strain, last four weeks", Modifier.padding(top = 28.dp))
-            val strain = series(rows, today, 28) { it.strain }
+            val strain = series(rows, today, 28) { d -> d.strain.takeIf { d.coverage >= LOAD_COVERAGE } }
+            val tooLittle = rows.filter { it.strain != null && it.coverage < LOAD_COVERAGE }.map { it.date }.toSet()
             if (strain.all { it == null }) {
-                Text("No strain measured yet.", Modifier.padding(top = 8.dp), color = palette.muted)
+                Text(if (tooLittle.isEmpty()) "No strain measured yet." else "No day with enough recorded yet.", Modifier.padding(top = 8.dp), color = palette.muted)
             } else {
-                Bars(strain.map { v -> v?.let { (it * 10).roundToInt() } }, 120.dp, "Strain for each of the last 28 days", Modifier.padding(top = 16.dp), Field.effort, palette.rule, at = { dayText(today.minusDays(27L - it)) }) { "Strain ${decimal(it / 10.0)}" }
+                Bars(strain.map { v -> v?.let { (it * 10).roundToInt() } }, 120.dp, "Strain for each of the last 28 days", Modifier.padding(top = 16.dp), Field.effort, palette.rule, at = { dayText(today.minusDays(27L - it)) }, missing = { if (today.minusDays(27L - it) in tooLittle) "Too little recorded" else "Not measured" }) { "Strain ${decimal(it / 10.0)}" }
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
                     Text(today.minusDays(27).show("d MMM"), style = Type.small, color = palette.muted)
                     Text("Today", style = Type.small, color = palette.muted)
                 }
-                Text("Dots are days without strain.", Modifier.padding(top = 6.dp), style = Type.small, color = palette.muted)
+                Text("Dots are days without strain, or with less than half the day recorded. They don't count.", Modifier.padding(top = 6.dp), style = Type.small, color = palette.muted)
             }
             Text("This compares you only with yourself. It says nothing about the risk of an injury.", Modifier.padding(top = 20.dp), style = Type.small, color = palette.muted)
         }
@@ -123,6 +124,8 @@ internal fun LoadScreen(load: TrainingLoad?, rows: List<DailyMetrics>, today: Lo
 }
 
 private const val LOAD_DAYS = 20
+/** The share of a day that must be recorded for its strain to count, as in the scores. */
+private const val LOAD_COVERAGE = 0.5
 
 /** In words, because the shape of the day says more than the number. */
 internal fun energyWord(level: Double): String = if (level >= 67) "High" else if (level >= 34) "Medium" else "Low"

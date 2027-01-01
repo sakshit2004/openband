@@ -15,10 +15,13 @@ data class SleepSpan(
     val confidence: Double,
     /** False when too little was recorded to say when the person was awake, so [awake] means nothing. */
     val staged: Boolean = true,
+    /** Long holes in the recording, where nobody knows. Neither asleep nor in [awake]. */
+    val unknown: List<AwakeSpan> = emptyList(),
 ) {
     val inBedMin: Double get() = (endMs - startMs) / 60_000.0
-    val asleepMin: Double get() = inBedMin - awake.sumOf { it.endMs - it.startMs } / 60_000.0
-    val efficiency: Double get() = if (inBedMin > 0) 100 * asleepMin / inBedMin else 0.0
+    private val knownMin: Double get() = inBedMin - unknown.sumOf { it.endMs - it.startMs } / 60_000.0
+    val asleepMin: Double get() = knownMin - awake.sumOf { it.endMs - it.startMs } / 60_000.0
+    val efficiency: Double get() = if (knownMin > 0) 100 * asleepMin / knownMin else 0.0
 }
 
 class SleepModel(private val c: Calibration = Calibration()) {
@@ -32,11 +35,15 @@ class SleepModel(private val c: Calibration = Calibration()) {
      *
      * Lying still while awake looks like sleep, so [phone] use settles when the night began and ended.
      * Without any, it begins at the first 45 deeply calm minutes and can still come out early.
+     *
+     * A hole in the recording ends the stretch like being up does, unless [acrossHoles] is set and the
+     * heart was calm on both sides of it.
      */
     fun detect(
         samples: List<HeartSample>,
         usualResting: Double? = null,
         phone: List<PhoneUse> = emptyList(),
+        acrossHoles: Boolean = false,
         isNight: (Long) -> Boolean = { false },
     ): SleepSpan? {
         val s = clean(samples)
@@ -51,23 +58,26 @@ class SleepModel(private val c: Calibration = Calibration()) {
         val contrast = quantile(smooth.map { it.bpm }, 0.90) - low
         val resting = usualResting ?: low
 
+        val holes = if (acrossHoles) holes(s, smooth, phone, resting) else emptyList()
+        fun recorded(from: Long, to: Long) = to - from - holes.sumOf { (minOf(to, it.endMs) - maxOf(from, it.startMs)).coerceAtLeast(0) }
+
         val calm = smooth.filter { it.bpm <= resting + CALM_ABOVE }
         var best: Pair<Long, Long>? = null
         var from = 0
         for (i in calm.indices) {
-            val ends = i == calm.lastIndex || calm[i + 1].startMs - calm[i].startMs > MAX_BREAK_MS + BIN_MS
+            val ends = i == calm.lastIndex || recorded(calm[i].startMs, calm[i + 1].startMs) > MAX_BREAK_MS + BIN_MS
             if (!ends) continue
             val run = calm.subList(from, i + 1)
             from = i + 1
             val span = run.first().startMs to run.last().startMs + BIN_MS
             val deep = run.count { it.bpm <= resting + DEEP_ABOVE } * BIN_MS
-            if (span.second - span.first < MIN_SLEEP_MS || deep < MIN_DEEP_MS) continue
+            if (recorded(span.first, span.second) < MIN_SLEEP_MS || deep < MIN_DEEP_MS) continue
             if (usualResting == null && run.count { isNight(it.startMs) } * BIN_MS < MIN_DEEP_MS) continue
-            if (best == null || span.second - span.first > best.second - best.first) best = span
+            if (best == null || recorded(span.first, span.second) > recorded(best.first, best.second)) best = span
         }
         if (best == null) return null
         val uses = PhoneUse.joined(phone.map { awakeDuring(it, smooth, resting) }, ONE_WAKING_MS)
-        val bed = inBed(best.first, best.second, uses, resting) { from, to -> smooth.filter { it.startMs in from until to }.map { it.bpm } }
+        val bed = inBed(best.first, best.second, uses, resting, ::recorded) { from, to -> smooth.filter { it.startMs in from until to }.map { it.bpm } }
         val inBedFrom = if (bed.startKnown) bed.start else settled(smooth, bed.start, bed.end, resting) ?: bed.start
 
         val minutes = AwakeMinutes.find(s, inBedFrom, bed.end, bed.startKnown)
@@ -76,12 +86,16 @@ class SleepModel(private val c: Calibration = Calibration()) {
             if (at + MINUTE > u.startMs && at < u.endMs) minutes[i] = true
         }
         // The sleep runs from falling asleep to waking up, like in other trackers.
-        val first = minutes.indexOf(false)
-        val last = minutes.lastIndexOf(false)
-        if (first < 0 || minutes.count { !it } * MINUTE < MIN_DEEP_MS) {
-            // The phone may sharpen a night but never remove one.
-            return if (phone.isEmpty()) null else detect(samples, usualResting, emptyList(), isNight)
+        val asleep = minutes.indices.filter { i ->
+            val at = inBedFrom + i * MINUTE
+            !minutes[i] && holes.none { at + MINUTE > it.startMs && at < it.endMs }
         }
+        if (asleep.size * MINUTE < MIN_DEEP_MS) {
+            // The phone may sharpen a night but never remove one.
+            return if (phone.isEmpty()) null else detect(samples, usualResting, emptyList(), isNight = isNight)
+        }
+        val first = asleep.first()
+        val last = asleep.last()
         val start = inBedFrom + first * MINUTE
         val end = inBedFrom + (last + 1) * MINUTE
 
@@ -92,7 +106,9 @@ class SleepModel(private val c: Calibration = Calibration()) {
         // With no recording just before or after, the real bedtime or wake time is unknown.
         if (s.between(start - EDGE_MS, start).isEmpty()) confidence *= 0.8
         if (s.between(end, end + EDGE_MS).isEmpty()) confidence *= 0.8
-        return SleepSpan(start, end, spans(minutes, inBedFrom, first, last), confidence)
+        val unknown = holes.filter { it.startMs > start && it.endMs < end }
+        val awake = spans(minutes, inBedFrom, first, last)
+        return SleepSpan(start, end, unknown.fold(awake) { left, hole -> left.flatMap { it.without(hole) } }, confidence, unknown = unknown)
     }
 
     /** The night exactly as the person gave it. Only the time awake inside it comes from the recording. */
@@ -109,20 +125,42 @@ class SleepModel(private val c: Calibration = Calibration()) {
         return SleepSpan(startMs, endMs, spans(minutes, startMs, 0, minutes.lastIndex), confidence = 1.0)
     }
 
+    private fun AwakeSpan.without(hole: AwakeSpan): List<AwakeSpan> = listOf(
+        AwakeSpan(startMs, minOf(endMs, hole.startMs)),
+        AwakeSpan(maxOf(startMs, hole.endMs), endMs),
+    ).filter { it.endMs > it.startMs }
+
+    /**
+     * Times without any reading that are long enough to end a stretch, but with calm on both sides and
+     * the phone untouched. The heart has to be deeply calm before, or a quiet evening would become part
+     * of the night, and nearly so after, or a quiet morning would. On the lab nights with a hole cut
+     * into the sleep, this halved the error in time asleep.
+     */
+    private fun holes(samples: List<HeartSample>, bins: List<Bin>, phone: List<PhoneUse>, resting: Double): List<AwakeSpan> =
+        samples.zipWithNext().filter { (a, b) -> b.timeMs - a.timeMs in MAX_BREAK_MS + 1..MAX_HOLE_MS }
+            .map { (a, b) -> AwakeSpan(a.timeMs, b.timeMs) }
+            .filter { hole ->
+                val before = bins.filter { it.startMs <= hole.startMs }.takeLast(SIDE_BINS).map { it.bpm }
+                val after = bins.filter { it.startMs + BIN_MS > hole.endMs }.take(SIDE_BINS).map { it.bpm }
+                before.size == SIDE_BINS && after.size == SIDE_BINS &&
+                    median(before) <= resting + DEEP_ABOVE && median(after) <= resting + CALM_AFTER_HOLE &&
+                    phone.none { it.startMs <= hole.endMs && it.endMs >= hole.startMs }
+            }
+
     private class InBed(val start: Long, val end: Long, val startKnown: Boolean, val wakings: List<PhoneUse>)
 
     /**
      * Cuts a calm stretch down to the night around its longest time without the phone. A short use with
      * calm hours on both sides is a waking in the night; any other use is before bed or after getting up.
      */
-    private fun inBed(from: Long, to: Long, uses: List<PhoneUse>, resting: Double, bpm: (Long, Long) -> List<Double>): InBed {
+    private fun inBed(from: Long, to: Long, uses: List<PhoneUse>, resting: Double, recorded: (Long, Long) -> Long, bpm: (Long, Long) -> List<Double>): InBed {
         val inside = uses.filter { it.endMs > from && it.startMs < to }
         // Times without the phone; number i lies between uses i - 1 and i.
         val free = (0..inside.size).map { i ->
             (inside.getOrNull(i - 1)?.endMs ?: from).coerceIn(from, to) to (inside.getOrNull(i)?.startMs ?: to).coerceIn(from, to)
         }
         fun isWaking(u: PhoneUse) = u.endMs - u.startMs <= ONE_WAKING_MS
-        val longest = free.indices.maxBy { free[it].second - free[it].first }
+        val longest = free.indices.maxBy { recorded(free[it].first, free[it].second) }
         val usual = median(bpm(free[longest].first, free[longest].second).ifEmpty { listOf(0.0) })
         // An evening on the sofa is calm too, but higher than the night and without deep calm. The early
         // night can be a little like that, so hours of it count anyway.
@@ -209,6 +247,10 @@ class SleepModel(private val c: Calibration = Calibration()) {
         const val BIN_MS = 5 * MINUTE
         const val MIN_SLEEP_MS = 180 * MINUTE
         const val MAX_BREAK_MS = 45 * MINUTE
+        /** With more missing than this, the two sides may not be one night. */
+        const val MAX_HOLE_MS = 180 * MINUTE
+        /** Half an hour on each side of a hole. */
+        const val SIDE_BINS = 6
         const val EDGE_MS = 30 * MINUTE
         const val MIN_DEEP_MS = 120 * MINUTE
         const val SETTLED_MS = 45 * MINUTE
@@ -225,6 +267,7 @@ class SleepModel(private val c: Calibration = Calibration()) {
         // In bpm. Checked on 31 public lab-scored nights measured with another device, not on nights from a band.
         const val CALM_ABOVE = 16.0
         const val DEEP_ABOVE = 8.0
+        const val CALM_AFTER_HOLE = 12.0
         const val CONSISTENCY_NIGHTS = 4
     }
 }

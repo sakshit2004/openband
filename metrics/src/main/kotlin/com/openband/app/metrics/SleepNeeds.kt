@@ -56,7 +56,11 @@ internal object SleepNeeds {
     internal fun strainPart(strain: Double?): Double =
         if (strain == null || strain < 4.83) 0.0 else (8.2 - 3.10 * strain + 0.321 * strain * strain).coerceAtLeast(0.0)
 
-    private fun DailyMetrics.asleepMin(): Double? = sleep?.asleepMs?.let { it / 60_000.0 }
+    /** Null with a hole in the night too: what was slept in it would look like debt. */
+    private fun DailyMetrics.asleepMin(): Double? = sleep?.takeIf { it.isWhole() }?.asleepMs?.let { it / 60_000.0 }
+
+    /** Every minute of it is known. */
+    private fun SleepSession.isWhole(): Boolean = stages.isNotEmpty() && inBedMs - stages.sumOf { it.durationMs } < MINUTE
 
     private fun DailyMetrics.napMin(): Double = naps.sumOf { it.asleepMs ?: it.inBedMs } / 60_000.0
 
@@ -71,7 +75,7 @@ internal object SleepNeeds {
 
     /** During the night. The time it takes to fall asleep isn't measured. */
     private fun usualAwakeMin(days: List<DailyMetrics>): Int? =
-        recentNights(days).mapNotNull { n -> n.asleepMs?.let { (n.inBedMs - it) / 60_000.0 } }
+        recentNights(days).filter { it.isWhole() }.map { n -> (n.inBedMs - n.asleepMs!!) / 60_000.0 }
             .takeIf { it.size >= MIN_NIGHTS }?.let { median(it).roundToInt() }
 
     private fun recentNights(history: List<DailyMetrics>): List<SleepSession> {

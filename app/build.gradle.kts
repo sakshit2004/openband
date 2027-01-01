@@ -12,8 +12,8 @@ android {
         applicationId = "com.openband.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 20
-        versionName = "0.16.0"
+        versionCode = 21
+        versionName = "0.16.1"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

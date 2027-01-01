@@ -110,6 +110,9 @@ class FormatTest {
         assertEquals(listOf(after), holesAround(before, listOf(after), asleep + beats(9 * hour, 10 * hour, 53)))
         assertEquals("Up in between", emptyList<RecordingGap>(), holesAround(before, listOf(after), asleep + beats(9 * hour, 10 * hour, 75)))
 
+        val worn = RecordingGap(8 * hour, 23 * hour)
+        assertEquals("The next night, with a band worn only at night", emptyList<RecordingGap>(), holesAround(before, listOf(worn), asleep + beats(23 * hour, 24 * hour, 52)))
+
         val day = DayData(demoToday, true, 0, 10 * hour, DailyMetrics(demoToday, sleep = before, coverage = 0.8), emptyList(), listOf(hole), emptyList(), holesAround = listOf(hole))
         val line = headline(day, emptyList(), demoZone)
         assertEquals("Part of last night is missing.", line.title)
