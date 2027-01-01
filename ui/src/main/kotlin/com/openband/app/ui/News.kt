@@ -23,7 +23,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** Goes up with every release that has something to show, together with the list in OpenBandApp. */
-internal const val NEWS = 9
+internal const val NEWS = 10
 
 /** What the assistant started to send with each change, oldest first. The setup page says all of it. */
 internal val SENDS = listOf(

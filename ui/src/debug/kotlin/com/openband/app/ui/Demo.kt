@@ -188,11 +188,15 @@ internal class DemoStore(private val day: DemoDay = DemoDay.TYPICAL, profile: Us
     }
 
     override suspend fun samples(startMs: Long, endMs: Long): List<HeartSample> {
-        val from = if (first) today.time(16, 55) else today.minusDays(1).time(18, 0)
+        val from = if (first) today.time(16, 55) else rows.first().date.time(0, 0)
         val step = if (endMs - startMs > 10 * MINUTE) 30_000L else 1_000L
         return (maxOf(startMs, from) until minOf(endMs, demoNow) step step)
             .filter { t -> holes.none { t >= it.startMs && t < it.endMs } }
-            .map { HeartSample(it, bpm(it)) }
+            .map { t ->
+                val before = Math.floorDiv(today.time(0, 0) - t - 1, 1440 * MINUTE) + 1
+                // Earlier days are like today without the workout, each a little different.
+                HeartSample(t, if (t >= today.minusDays(1).time(18, 0)) bpm(t) else minOf(95, bpm(t + before * 1440 * MINUTE)) + (before % 5).toInt())
+            }
     }
 
     override suspend fun gaps(startMs: Long, endMs: Long) = holes.filter { it.endMs > startMs && it.startMs < endMs }

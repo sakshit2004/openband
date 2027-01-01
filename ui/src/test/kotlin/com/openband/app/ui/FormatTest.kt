@@ -118,4 +118,10 @@ class FormatTest {
         assertEquals("Part of last night is missing.", line.title)
         assertEquals("The band was not connected from 02:00 to 03:55. Recovery is not scored.", line.detail)
     }
+
+    @Test fun `the figures of a day are averages over minutes`() {
+        assertEquals(null, heartDay(emptyList()))
+        val samples = listOf(HeartSample(0, 60), HeartSample(1_000, 200), HeartSample(MINUTE, 50), HeartSample(MINUTE + 1_000, 52), HeartSample(5 * MINUTE, 90))
+        assertEquals(HeartDay(51, MINUTE, 130, 0, 90), heartDay(samples))
+    }
 }
