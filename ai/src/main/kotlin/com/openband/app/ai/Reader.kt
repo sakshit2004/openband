@@ -46,7 +46,8 @@ internal data class Piece(
 
 /** Calories and macros. [said] when they are the person's own, otherwise a model's estimate. */
 @Serializable
-internal data class StoredFood(val kcal: Double? = null, val protein: Double? = null, val carbs: Double? = null, val fat: Double? = null, val said: Boolean = false)
+internal data class StoredFood(val kcal: Double? = null, val protein: Double? = null, val carbs: Double? = null, val fat: Double? = null, val said: Boolean = false,
+    /** What they ate in a few words, without fillers and times. */ val what: String? = null)
 @Serializable
 internal data class StoredSet(val exercise: String, val reps: Int, val weightKg: Double? = null)
 /** What the reply [message] stored. */
@@ -178,13 +179,14 @@ internal class ModelReader(private val model: LanguageModel) {
             // Only a remark about the night, with nothing to put in it.
             val kind = when {
                 topic == Topic.SLEEP && first == null && last == null && Times.length(quote) == null -> Topic.NOTE
-                topic == Topic.MEAL && Phrases.topics(quote) == listOf(Topic.NOTE) -> Topic.NOTE
+                topic == Topic.ILLNESS && BETTER.containsMatchIn(quote) -> Topic.NOTE
+                topic == Topic.MEAL && Phrases.topics(quote) == listOf(Topic.NOTE) && food(o["food"] as? JsonObject, quote) == null -> Topic.NOTE
                 else -> topic
             }
             Piece(kind, quote, if (topic == Topic.WOKE) null else first, if (topic == Topic.WOKE) last ?: first else last, day, back.coerceAtLeast(1), words("amount"), unclear && (first != null || topic == Topic.SLEEP),
                 habit = (o["habit"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull(), done = (o["habit_done"] as? JsonPrimitive)?.booleanOrNull != false, auto = true,
                 level = (o["level"] as? JsonPrimitive)?.intOrNull?.takeIf { kind.isRating && it in 1..5 },
-                food = if (kind == Topic.MEAL) food(o["food"] as? JsonObject, quote) else null, sets = if (kind == Topic.WORKOUT) sets(o["sets"] as? JsonArray, numbers) else emptyList())
+                food = if (kind == Topic.MEAL) food(o["food"] as? JsonObject, quote)?.copy(what = dish(o["food"] as? JsonObject, own)) else null, sets = if (kind == Topic.WORKOUT) sets(o["sets"] as? JsonArray, numbers) else emptyList())
                 .also { p -> (o["changes"] as? JsonPrimitive)?.intOrNull?.let { changes[p] = it - 1 } }
         }
         val plan = QueryPlan.parse(root["calculations"] as? JsonArray, habits.map { "${Series.HABIT_PREFIX}${it.id}" }).takeIf { it.items.isNotEmpty() }
@@ -205,6 +207,10 @@ internal class ModelReader(private val model: LanguageModel) {
             }, (root["forget"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.intOrNull?.let { n -> n - 1 } }.takeIf { FORGET.containsMatchIn(text) }.orEmpty(),
             all.map(changes::get), (root["remove"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.intOrNull?.let { n -> n - 1 } }.takeIf { REMOVE.containsMatchIn(text) }.orEmpty())
     }
+
+    /** Only when it is about the same food. */
+    private fun dish(o: JsonObject?, own: String): String? = (o?.get("what") as? JsonPrimitive)?.contentOrNull?.trim()?.take(80)
+        ?.takeIf { w -> Regex("\\p{L}{3,}").findAll(plain(w)).any { " ${it.value}" in " $own" } }?.replaceFirstChar(Char::uppercaseChar)
 
     /** The person's own numbers count alone. Otherwise the model's estimate does, if its parts fit together. */
     private fun food(o: JsonObject?, quote: String): StoredFood? {
@@ -259,6 +265,7 @@ internal class ModelReader(private val model: LanguageModel) {
         val KCAL = Regex("(\\d{1,2},\\d{3}|\\d{2,4}) ?(?:k?cal(?:orie)?s?)\\b", RegexOption.IGNORE_CASE)
         private fun grams(of: String) = Regex("(\\d{1,3}) ?(?:g|grams?)(?: of)? $of\\b|$of (?:was |of )?(\\d{1,3}) ?(?:g|grams?)\\b", RegexOption.IGNORE_CASE)
         val PROTEIN = grams("protein"); val CARBS = grams("carb(?:s|ohydrates)?"); val FAT = grams("fat")
+        val BETTER = Regex("\\b(better|recovered|healthy|not (?:sick|ill)|no longer|over it)\\b", RegexOption.IGNORE_CASE)
         val REMOVE = Regex("\\b(delete|remove|erase|undo|scrap|cancel|drop|forget|take|wrong|mistake|not|never|no|didn'?t|did not|don'?t|wasn'?t|haven'?t|skipped)\\b", RegexOption.IGNORE_CASE)
         val FORGET = Regex("\\b(forget|delete|remove|erase|don'?t remember|not true|isn'?t true|wrong)\\b", RegexOption.IGNORE_CASE)
         fun plain(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}:]+"), " ").trim()
@@ -280,7 +287,7 @@ internal class ModelReader(private val model: LanguageModel) {
             - topic: sleep, woke (only waking up is mentioned), nap, workout, meal, caffeine, alcohol, focus, mood, energy (tired or awake), stress, soreness, illness, water (only water, with how much), weight (their body weight), habit, or note for anything else worth keeping.
               Use sleep only for when or how long they slept. How well they slept is a note. Something skipped or not done is a note, but no coffee is caffeine and no alcohol is alcohol.
             - level: only for focus, mood, energy, stress and soreness without a number. 1 to 5, judged from their words when these are plain: "exhausted" or "dead" is energy 1, "tired" is energy 2, "amazing" is mood 5, "super stressed" is stress 5, "a bit stressed" is stress 3. 5 is a lot of it. null if their words don't show how much, and for other topics.
-            - food: only for meal. Your best estimate for everything in the quote together, for an ordinary portion unless they say how much: kcal, protein_g, carbs_g, fat_g. Kcal is about 4 times protein plus 4 times carbs plus 9 times fat. null if they don't say what they ate, and for other topics. One meal is one item, so the quote has all the food of it. A meal they only mention, such as "wine with lunch", is still a meal item.
+            - food: only for meal. Your best estimate for everything in the quote together, for an ordinary portion unless they say how much. what is the food in a few plain words with their amounts, such as "Two eggs and toast with butter", without the time or the word breakfast. When this changes a meal, give the whole meal as it is now, with what they didn't correct. Also kcal, protein_g, carbs_g, fat_g. Kcal is about 4 times protein plus 4 times carbs plus 9 times fat. null if they don't say what they ate, and for other topics. One meal is one item, so the quote has all the food of it. A meal they only mention, such as "wine with lunch", is still a meal item.
             - sets: only for workout, when they name exercises with reps. exercise is its usual name, such as "Bench press". sets, reps and weight are their numbers, never yours. weight is null if not said, and unit is kg or lb (kg if not said). Everything done in one session is one workout item. Otherwise empty.
             - changes: when this corrects or adds to something under "Picked up already", the number of that, else null. Then only give what is new or different. What they don't mention stays as it was.
             - habit, habit_done: for topic habit, the number of the habit from the list and whether they did it. Only when the message plainly says so. If it is also a workout, drink or meal, give that as an item of its own as well. Without a list, or for other topics, null and false.
@@ -313,7 +320,7 @@ internal class ModelReader(private val model: LanguageModel) {
                   "required":["topic","quote","start","start_half","end","end_half","amount","time_unclear","day","days_ago","habit","habit_done","level","food","sets","changes"],"properties":{
                   "topic":{"type":"string","enum":[$topics]},"quote":{"type":"string"},"start":$words,"end":$words,"start_half":$half,"end_half":$half,"amount":$words,"days_ago":{"type":"integer"},"habit":{"type":["integer","null"]},"habit_done":{"type":"boolean"},
                   "level":{"type":["integer","null"]},"changes":{"type":["integer","null"]},
-                  "food":{"anyOf":[{"type":"object","additionalProperties":false,"required":["kcal","protein_g","carbs_g","fat_g"],"properties":{"kcal":{"type":"number"},"protein_g":{"type":"number"},"carbs_g":{"type":"number"},"fat_g":{"type":"number"}}},{"type":"null"}]},
+                  "food":{"anyOf":[{"type":"object","additionalProperties":false,"required":["what","kcal","protein_g","carbs_g","fat_g"],"properties":{"what":{"type":"string"},"kcal":{"type":"number"},"protein_g":{"type":"number"},"carbs_g":{"type":"number"},"fat_g":{"type":"number"}}},{"type":"null"}]},
                   "sets":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["exercise","sets","reps","weight","unit"],"properties":{"exercise":{"type":"string"},"sets":{"type":"integer"},"reps":{"type":"integer"},"weight":{"type":["number","null"]},"unit":{"type":"string","enum":["kg","lb"]}}}},
                   "time_unclear":{"type":"boolean"},"day":{"type":"string","enum":["none","today","last_night","earlier"]}}}},
                 "calculations":{"type":"array","items":{"type":"object","additionalProperties":false,

@@ -63,7 +63,7 @@ class TalkingTest {
         assertContains(sent, "nothing they said is about that time")
         assertContains(sent, "The band saw no clear exercise then")
         assertContains(sent, "a sleep duration of 5 h 12 min last night")
-        assertTrue(r.evidence.isNotEmpty())
+        assertEquals(2, r.evidence.size); assertTrue(r.evidence.none { "hey" in it }, "${r.evidence}")
     }
 
     @Test fun `a feeling is never asked about, an unclear drink once`() = runTest {
@@ -80,7 +80,7 @@ class TalkingTest {
         val store = FakeStore()
         val a = person(store, model({ reading(item("meal", "had a burrito"), item("alcohol", "drinks at 9", "9", "am"), item("meal", "lunch at 1", "1", "pm")) }, "When was the burrito, and how many drinks?"))
         val r = a.send("had a burrito, drinks at 9, lunch at 1")
-        assertEquals(listOf("Leave those out"), r.choices); assertEquals("lunch at 1", store.journal.single().note)
+        assertEquals(listOf("Leave those out"), r.choices); assertEquals("lunch", store.journal.single().note)
         assertFalse(a.send("Leave those out").asking); assertEquals(1, store.journal.size)
     }
 
