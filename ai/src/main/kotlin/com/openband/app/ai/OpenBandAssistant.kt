@@ -456,7 +456,7 @@ class OpenBandAssistant(
             val links = if (new.isEmpty()) emptyList() else LinkFinder(history).today().filter { it.id !in alreadyTold && (it.id to it.text) !in known }.take(2)
             // Without a model there would be too much to read, and nothing to choose from it.
             val moments = if (enabled.value && problem == null) Moments(store, engine, clock, history).of(told).filter { it.id !in alreadyTold } else emptyList()
-            return if (links.isEmpty() && moments.isEmpty()) null else Found(links.map { it.fact } + moments, links, (links.map { it.text } + moments.take(2).map { it.text }).joinToString(" "))
+            return if (links.isEmpty() && moments.isEmpty()) null else Found(links.map { it.fact } + moments, links, (links.map { it.text } + moments.take(2).map { toThem(it.text, true) }).joinToString(" "))
         }
 
         private suspend fun find(plan: QueryPlan): Found {
@@ -470,19 +470,21 @@ class OpenBandAssistant(
             val links = if (aboutNow) LinkFinder(history, builder).today().take(3) else emptyList()
             val scores = engine?.let { ScoreFacts(it, store, measurements, imports, clock, plans, rests()) }
             val facts = builder.build(QueryPlan(plan.items + night)) + plan.items.mapNotNull { q -> Score.of(q.series) }.distinct().flatMap { scores?.of(it).orEmpty() } + links.map { it.fact }
-            return if (facts.isEmpty()) Found(fallback = "I don't have anything recorded that answers this yet.", missing = true) else Found(facts, links, plain(facts))
+            return if (facts.isEmpty()) Found(fallback = "I don't have anything recorded that answers this yet.", missing = true) else Found(facts, links, plain(facts), asked = true)
         }
 
-        /** A link repeats figures that are facts of their own, so only what the person said is added. */
-        private fun shown(facts: List<Fact>, links: List<Link>): List<String> {
+        /** What the band measured, for the person to read. They know what they said, and a few lines are enough unless they asked for figures. */
+        private fun shown(facts: List<Fact>, found: Found?): List<String> {
+            val links = found?.links.orEmpty(); val answer = found?.takeIf { it.asked }?.facts.orEmpty().map { it.id }.toSet()
             val used = facts.map { it.id }.toSet()
-            return (facts.filter { f -> f.id != "now.journal" && links.none { it.id == f.id } }.map { it.text } + links.filter { it.id in used }.flatMap { listOf(it.said) + it.evidence })
+            val (beside, asked) = facts.filter { f -> f.id !in OWN_WORDS && links.none { it.id == f.id } }.partition { it.id !in answer }
+            return (asked.map { it.text } + (links.filter { it.id in used }.flatMap { it.evidence } + beside.map { it.text }).map { toThem(it, false) }.distinctBy { it.removeSuffix(".") }.take(MAX_BESIDE))
                 .map { it.replaceFirstChar(Char::uppercaseChar) }.distinctBy { it.removeSuffix(".") }
         }
 
         /** Has the model reply to the message. [fallback] is said when there is none, or when it didn't keep to the facts. */
         private suspend fun speak(found: Found?, situation: List<String>, fallback: String, mustAsk: Boolean = false, saves: Boolean = false): Spoken {
-            val own = found?.facts.orEmpty(); val links = found?.links.orEmpty()
+            val own = found?.facts.orEmpty()
             val pause = rests().firstOrNull { clock.today in it }?.let { listOf("They are taking a break, for example because they are ill, injured or on holiday. Don't encourage training or bring up goals.") }.orEmpty()
             val behind = if (enabled.value && problem == null) background().filter { b -> own.none { it.text.removeSuffix(".") == b.text.removeSuffix(".") } } else emptyList()
             val facts = own + behind
@@ -502,10 +504,10 @@ class OpenBandAssistant(
                 val reply = tryModel { model.generate(VOICE, request) } ?: return@repeat
                 val checked = ReplyGuard.check(reply, facts, theirs, saves || taken.isNotEmpty())
                 val problem = checked.problem ?: if (mustAsk && '?' !in checked.text!!) "didn't ask the question you need answered" else if (learned.isEmpty() && PROMISE.containsMatchIn(checked.text!!)) "promised to remember something, which you won't" else null
-                if (problem == null) return Spoken(checked.text!!, if (facts.isEmpty()) emptyList() else shown(checked.used, links), true)
+                if (problem == null) return Spoken(checked.text!!, if (facts.isEmpty()) emptyList() else shown(checked.used, found), true)
                 request += "\nYou were about to say:\n${reply.take(1500)}\nThat can't be sent because it $problem. Say it again without that, just as naturally."
             }
-            return Spoken(fallback, if (own.isEmpty()) emptyList() else shown(own, links), false)
+            return Spoken(fallback, if (own.isEmpty()) emptyList() else shown(own, found), false)
         }
 
         private var breaks: List<RestPeriod>? = null
@@ -522,11 +524,15 @@ class OpenBandAssistant(
     }
 
     /** What was calculated for a reply. [fallback] says it without a model. */
-    private class Found(val facts: List<Fact> = emptyList(), val links: List<Link> = emptyList(), val fallback: String, /** Asked for, but not recorded. */ val missing: Boolean = false) {
+    private class Found(val facts: List<Fact> = emptyList(), val links: List<Link> = emptyList(), val fallback: String, /** Asked for, but not recorded. */ val missing: Boolean = false, /** [facts] answer a question. */ val asked: Boolean = false) {
         val told get() = links.map { it.id } + facts.map { it.id }.filter { it.startsWith("moment.") }
     }
     /** [own] is false for a fixed sentence. */
     private class Spoken(val text: String, val evidence: List<String>, val own: Boolean)
+
+    /** The facts are written for the model. [said] keeps the part with the person's own words. */
+    private fun toThem(text: String, said: Boolean) = (if (said) text.replaceFirst("They said ", "You said ") else text.replaceFirst(THEY_SAID, ""))
+        .replace("that they didn't mention", "that you didn't mention").replace("nothing they said", "nothing you said")
 
     private fun plain(facts: List<Fact>) =
         facts.joinToString(" ") { if (it.shape == Fact.Shape.SENTENCE) it.text else it.text.replaceFirstChar(Char::uppercaseChar) + "." }
@@ -590,8 +596,8 @@ class OpenBandAssistant(
         val plain = d.copy(replaces = null)
         return when (val draft = plain.draft() ?: error("not readable")) {
             is Draft.Journal, is Draft.Food, is Draft.Measured, is Draft.Exercise -> {
-                // The earlier one comes back when this is undone, and also when this can't be stored.
-                val before = old?.takeIf { takeBack(it) }?.saved
+                // What that one had replaced stays away. The earlier one comes back when this is undone, and also when this can't be stored.
+                val before = old?.takeIf { takeBack(it.copy(before = null)) }?.saved
                 try { add(plain, draft).copy(before = before) } catch (e: Exception) { if (before != null) runCatching { add(before, before.draft()!!) }; throw e }
             }
             is Draft.HabitDone -> {
@@ -705,6 +711,10 @@ class OpenBandAssistant(
         const val HABIT_DAYS = 90L
         const val MOST_AT_ONCE = 4
         val PROMISE = Regex("\\bI(?:'|\u2019)?(?:ll| will) (?:remember|keep (?:that|this|it) in mind)|\\bI(?:'|\u2019)ve (?:noted|made a note)", RegexOption.IGNORE_CASE)
+        /** Only repeats what they logged. */
+        val OWN_WORDS = setOf("now.journal", "now.food", "now.water")
+        const val MAX_BESIDE = 2
+        val THEY_SAID = Regex("^They said (?:\".*?\"|the .*? from \\d\\d:\\d\\d to \\d\\d:\\d\\d)\\. (?=In the|The band)", RegexOption.DOT_MATCHES_ALL)
         const val LEAVE_ALL = "Leave those out"
         /** How many open questions go into one reply. */
         const val ASK_AT_ONCE = 2
