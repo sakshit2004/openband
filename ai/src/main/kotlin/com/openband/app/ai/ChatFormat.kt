@@ -57,11 +57,13 @@ internal data class StoredReply(
     val waitsFor: String? = null,
     /** What is clear was to be stored at once, without being asked. */
     val auto: Boolean = false,
+    /** An open question about the setup, such as an alarm without a time. */
+    val setup: StoredPending? = null,
 ) {
     val drafting get() = DraftState.entries.find { it.name == state } ?: DraftState.CLOSED
 }
 
-/** A [Draft]. [type] is journal, sleep, workout, measured, habit or food. */
+/** A [Draft]. [type] is journal, sleep, workout, measured, habit, food or change. */
 @Serializable
 internal data class StoredDraft(
     val type: String,
@@ -76,6 +78,7 @@ internal data class StoredDraft(
     val food: StoredFood? = null,
     val sets: List<StoredSet> = emptyList(),
     val replaces: Replaces? = null,
+    val change: StoredChange? = null,
 ) {
     private fun habit() = Draft.HabitDone(Habit(note!!, startMs, id = habitId!!), HabitAnswer(habitId, LocalDate.parse(date), value == 1.0))
 
@@ -88,6 +91,7 @@ internal data class StoredDraft(
             "food" -> Draft.Food(FoodEntry(startMs, note!!, food?.let { FoodNumbers(it.kcal, it.protein, it.carbs, it.fat, if (it.said) NumbersFrom.PERSON else NumbersFrom.ESTIMATE) }))
             "measured" -> Draft.Measured(Measurement(startMs, kind!!, value!!, PERSON), note.orEmpty())
             "habit" -> habit()
+            "change" -> Draft.Change(change!!.title, change.detail, change.key)
             else -> null
         }
     }.getOrNull()
@@ -103,8 +107,10 @@ internal data class StoredDraft(
             is Draft.Measured -> StoredDraft("measured", d.measurement.timeMs, kind = d.measurement.kind, value = d.measurement.value, note = d.words)
             is Draft.HabitDone -> StoredDraft("habit", d.habit.addedMs, value = if (d.answer.done) 1.0 else 0.0, note = d.habit.name, date = d.answer.date.toString(), habitId = d.habit.id)
             is Draft.Exercise -> StoredDraft("workout", d.workout.startMs, d.workout.endMs, note = d.workout.type, sets = d.sets.map { StoredSet(it.exercise, it.reps, it.weightKg) })
+            is Draft.Change -> error("has more to it than is shown")
             is Draft.Food -> StoredDraft("food", d.entry.timeMs, note = d.entry.what, food = d.entry.numbers?.let { StoredFood(it.kcal, it.proteinG, it.carbsG, it.fatG, it.from == NumbersFrom.PERSON) })
         }
+        fun of(c: StoredChange, nowMs: Long) = StoredDraft("change", nowMs, change = c)
         fun of(c: SleepCorrection) = StoredDraft("sleep", c.startMs, c.endMs, date = c.date.toString())
     }
 }
