@@ -71,7 +71,7 @@ internal class Entry(said: Piece, private val clock: Clock, private val recorded
 
     private fun keep(words: String, food: StoredFood?, sets: List<StoredSet>) {
         when (piece.topic) {
-            Topic.MEAL -> if (piece.food == null) piece = piece.copy(text = words, food = food)
+            Topic.MEAL -> if (piece.food == null) piece = piece.copy(text = words, food = food?.copy(what = null))
             // "Actually a 3" changes the number, and the first words still say what it was about.
             in Topic.FOCUS..Topic.SORENESS -> if (words.isNotBlank()) given()?.let { value = it; piece = piece.copy(text = words) }
             Topic.CAFFEINE -> if (drink(piece.text) == null || drink(piece.text) == drink(words)) given()?.let { value = it; piece = piece.copy(text = words.replace(ASSUMED, "")) }
@@ -437,10 +437,20 @@ internal class Entry(said: Piece, private val clock: Clock, private val recorded
             is Draft.Food -> recorded.journal.any { it.kind == JournalKind.MEAL && near(it.timeMs, d.entry.timeMs, if (piece.start == null) 5 else 20) && same(it.note, d.entry.what) }
             is Draft.Exercise -> recorded.workouts.any { it.loggedId != null && it.type.equals(d.workout.type, ignoreCase = true) && near(it.startMs, d.workout.startMs, 20) && near(it.endMs, d.workout.endMs!!, 20) } && d.sets.isEmpty()
             is Draft.Measured -> recorded.measured.any { it.kind == d.measurement.kind && it.value == d.measurement.value && (if (piece.topic == Topic.WEIGHT) clock.date(it.timeMs) == clock.date(d.measurement.timeMs) else piece.start != null && near(it.timeMs, d.measurement.timeMs, 5)) }
-            is Draft.Sleep, is Draft.HabitDone -> false
+            is Draft.Sleep, is Draft.HabitDone, is Draft.Change -> false
         }
         if (there) remark = "\"${shortText()}\" was in the app already, so it isn't added again."
         return there
+    }
+
+    /** What they ate, without the time that the entry has anyway. */
+    private fun withoutTime(): String {
+        val words = piece.text.trim()
+        piece.food?.what?.let { return it + if ("(time assumed)" in words) " (time assumed)" else "" }
+        if (piece.start == null) return words
+        val left = Times.find(words).map { it.at }.sortedByDescending { it.first }.fold(words) { t, at -> t.replaceRange(at, "\u0000") }
+            .replace(Regex("(?:\\b(?:at|around|about|by|like|from|since|and then)\\s+)*\u0000", RegexOption.IGNORE_CASE), " ").replace(Regex("\\s+"), " ").replace(" ,", ",").trim(' ', ',', '.')
+        return left.ifEmpty { words }
     }
 
     private fun all(): Draft? {
@@ -451,7 +461,7 @@ internal class Entry(said: Piece, private val clock: Clock, private val recorded
             Topic.WATER -> Draft.Measured(Measurement(moment!!, MeasurementKind.WATER_ML, value!!, StoredDraft.PERSON), piece.text.trim())
             Topic.WEIGHT -> Draft.Measured(Measurement(moment!!, MeasurementKind.WEIGHT_KG, value!!, StoredDraft.PERSON), piece.text.trim())
             Topic.WORKOUT -> if (s == null) null else Draft.Exercise(LoggedWorkout(s.first, s.second, workoutName()), StoredDraft("workout", s.first, s.second, sets = piece.sets).let { (it.draft() as Draft.Exercise).sets })
-            Topic.MEAL -> if (recorded.eats && piece.food != null) StoredDraft("food", moment!!, note = piece.text.trim(), food = piece.food).draft() else Draft.Journal(JournalEntry(moment!!, JournalKind.MEAL, 1.0, piece.text.trim().ifEmpty { null }))
+            Topic.MEAL -> if (recorded.eats && piece.food != null) StoredDraft("food", moment!!, note = withoutTime(), food = piece.food).draft() else Draft.Journal(JournalEntry(moment!!, JournalKind.MEAL, 1.0, withoutTime().ifEmpty { null }))
             else -> Draft.Journal(JournalEntry(moment!!, piece.topic.journal ?: JournalKind.NOTE, value!!, piece.text.trim().ifEmpty { null }))
         }
     }
