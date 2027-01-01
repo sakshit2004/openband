@@ -215,7 +215,16 @@ class OpenBandAssistant(
     }
 
     private suspend fun undoLast(before: List<ReadMessage>) = before.takeLast(UNDO_REACH).lastOrNull { it.body.reply?.drafting == DraftState.SAVED }
-        ?.let { StoredReply(if (takeBack(it)) "I've taken that back." else "That could not be taken back. Try again.") }
+        ?.let { m ->
+            val kept = takeBack(m, tell = false)
+            StoredReply(if (kept == null) "That could not be taken back. Try again." else if (kept.isEmpty()) "I've taken that back." else stays(kept))
+        }
+
+    /** Why some of it is still there. */
+    private fun stays(kept: List<StoredUndo>): String {
+        val names = kept.joinToString(" and ") { "\"${(it.saved.change?.title ?: it.saved.note ?: if (it.saved.type == "sleep") "Your sleep times" else it.saved.type).take(60)}\"" }
+        return "$names stayed, because you changed ${if (kept.size == 1) "it" else "them"} by hand since." + if (kept.all { it.saved.change == null }) " Undo once more to remove ${if (kept.size == 1) "it" else "them"} too." else ""
+    }
 
     /** Nothing of it is open any more. */
     private fun StoredReply.settled() = copy(asking = false, choices = emptyList(), talk = emptyList(), waitsFor = null, setup = null)
@@ -235,7 +244,7 @@ class OpenBandAssistant(
         /** Sorted by a model, so that what is clear is stored without asking. */
         private var auto = false
         /** What earlier messages stored, which this one may correct. */
-        private val filled = before.filter { it.body.reply?.drafting == DraftState.SAVED && now - it.timeMs <= SAME_TALK_MS }.flatMap { m -> m.body.reply!!.undo.filter { it.saved.change == null }.map { Replaces(m.id, it) } }.takeLast(MAX_FILLED)
+        private var filled = before.filter { it.body.reply?.drafting == DraftState.SAVED && now - it.timeMs <= SAME_TALK_MS }.flatMap { m -> m.body.reply!!.undo.filter { it.saved.change == null }.map { Replaces(m.id, it) } }.takeLast(MAX_FILLED)
         /** What both sides said lately, for the model. */
         private val earlier = before.map { m ->
             val at = LocalDateTime.ofInstant(Instant.ofEpochMilli(m.timeMs), zone).format(WHEN)
@@ -277,6 +286,8 @@ class OpenBandAssistant(
         }
 
         suspend fun answer(): StoredReply {
+            // What was changed or deleted by hand since is corrected as it is now.
+            filled = filled.map { r -> val now = current(r.saved); if (now == null) r.copy(gone = true) else if (now.saved == r.saved.saved && now.id == r.saved.id) r else r.copy(now = now) }
             SafetyCheck.reply(message)?.let { return StoredReply(it) }
             if (CANCEL.matches(message)) return DROPPED
             pickUp()
@@ -305,7 +316,7 @@ class OpenBandAssistant(
             // Most of these are plain to see, and then nobody has to wait for one answer after the other.
             val (read, early) = coroutineScope {
                 val ahead = if (enabled.value && (question != null || SetupReader.HINT.containsMatchIn(message))) async { proposals(setupWords, question) } else null
-                val first = tryModel { reader.read(message, earlier, talk.entries.map { it.describe() } + filled.mapNotNull { tell(it.saved.saved) }, LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone), waiting.map { it.second }, known.map { it.text }, habits(), question) }
+                val first = tryModel { reader.read(message, earlier, talk.entries.map { it.describe() } + filled.map { tell(it.target.saved) + if (it.gone) " (they deleted it by hand)" else "" }, LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone), waiting.map { it.second }, known.map { it.text }, habits(), question) }
                 if (first?.setup != true) { ahead?.cancel(); first to null } else first to (ahead?.await() ?: proposals(setupWords, question))
             }
             val reading = read
@@ -334,13 +345,17 @@ class OpenBandAssistant(
                 val stored = filled.getOrNull(place - listed.size)
                 news = when {
                     entry != null -> talk.apply(event().copy(pieces = listOf(p), over = talk.entries.indexOf(entry).takeIf { it >= 0 }))
+                    stored != null && stored.gone && stored.fits(p.topic) -> {
+                        auto = false; stayed += "They corrected this, but it isn't in the app any more, so they must have deleted it by hand: ${tell(stored.saved.saved)}. Say so, and that they can save the corrected one if they want it back."
+                        talk.apply(event().copy(pieces = listOf(p.copy(replaces = stored))))
+                    }
                     stored != null && stored.fits(p.topic) -> talk.apply(event().copy(pieces = listOf(p.copy(replaces = stored))))
                     else -> talk.apply(event().copy(pieces = listOf(p)))
                 } || news
             }
             if (fresh.isNotEmpty()) news = talk.apply(event().copy(pieces = fresh.map { it.value }, corrects = reading.corrects)) || news
             val found = reading.plan?.let { find(it) }
-            if (found == null && reading.pieces.isEmpty() && talk.entries.isEmpty() && taken.isEmpty() && !touchedSetup && learned.isEmpty())
+            if (found == null && reading.pieces.isEmpty() && talk.entries.isEmpty() && taken.isEmpty() && stayed.isEmpty() && !touchedSetup && learned.isEmpty())
                 return speak(null, emptyList(), if (enabled.value && problem == null) LOST else HELP).let { StoredReply(it.text, problem = problem?.name) }
             return progress(found, news)
         }
@@ -355,13 +370,20 @@ class OpenBandAssistant(
 
         /** What was taken out because they asked. */
         private val taken = mutableListOf<String>()
+        /** What was not done, because the person had changed or deleted it by hand. */
+        private val stayed = mutableListOf<String>()
         private suspend fun remove(places: List<Int>) {
             val open = talk.entries.toList()
             for (i in places.distinct().sortedDescending()) {
                 val entry = open.getOrNull(i)
                 if (entry != null) { if (talk.apply(event().copy(drop = i))) taken += entry.describe(); continue }
                 val f = filled.getOrNull(i - open.size) ?: continue
-                if (takeOut(f.message, f.saved)) taken += tell(f.saved.saved).orEmpty()
+                when (takeOut(f.message, f.saved)) {
+                    Back.DONE -> taken += tell(f.saved.saved)
+                    Back.GONE -> stayed += "They had deleted this by hand already: ${tell(f.saved.saved)}."
+                    Back.CHANGED -> stayed += "They changed this by hand since, so it was left in place: ${tell(f.target.saved)}. Say so, and that you take it out if they ask once more."
+                    Back.FAILED -> stayed += "This could not be taken out just now: ${tell(f.saved.saved)}. Say so."
+                }
             }
         }
 
@@ -513,7 +535,7 @@ class OpenBandAssistant(
         private suspend fun background(): List<Fact> {
             val from = clock.ms(clock.today, LocalTime.MIN)
             val mine = talk.entries.filter { it.next() == null }.mapNotNull { it.draft() }
-            val gone = talk.entries.mapNotNull { it.piece.replaces?.saved }
+            val gone = talk.entries.mapNotNull { it.piece.replaces?.target }
             val eaten = foods?.foods(from, now + 1)?.first().orEmpty().filter { f -> gone.none { it.id == f.id } } + mine.filterIsInstance<Draft.Food>().map { it.entry }.filter { it.timeMs >= from }
             fun water(l: List<com.openband.app.model.Measurement>) = l.sumOf { it.value }.takeIf { it > 0 }
             val drunk = measurements?.measurements(MeasurementKind.WATER_ML, from, now + 1)?.first().orEmpty().filter { m -> gone.none { it.saved.type == "measured" && it.saved.startMs == m.timeMs } } +
@@ -563,7 +585,7 @@ class OpenBandAssistant(
             val pause = rests().firstOrNull { clock.today in it }?.let { listOf("They are taking a break, for example because they are ill, injured or on holiday. Don't encourage training or bring up goals.") }.orEmpty()
             val behind = if (enabled.value && problem == null) background().filter { b -> own.none { it.text.removeSuffix(".") == b.text.removeSuffix(".") } } else emptyList()
             val facts = own + behind
-            val state = situation + (if (taken.isEmpty()) emptyList() else listOf("The app has just taken this out, as they asked: ${taken.joinToString("; ")}.")) + pause + (if (found?.missing == true) listOf("Nothing recorded answers their question yet.") else emptyList<String>()) + gone.map { "You left this out for now, because your question about it stayed open: $it. Mention that in passing." } + learned
+            val state = situation + stayed + (if (taken.isEmpty()) emptyList() else listOf("The app has just taken this out, as they asked: ${taken.joinToString("; ")}.")) + pause + (if (found?.missing == true) listOf("Nothing recorded answers their question yet.") else emptyList<String>()) + gone.map { "You left this out for now, because your question about it stayed open: $it. Mention that in passing." } + learned
             var request = buildString {
                 append("Now: ${clock.today.dayOfWeek.name.lowercase()} ${clock.show(now)}\n\n")
                 if (known.isNotEmpty()) append("What you know about them, in their words. Use it when it matters and don't recite it:\n${known.joinToString("\n") { "- ${it.text}" }}\n\n")
@@ -622,12 +644,12 @@ class OpenBandAssistant(
         recent(CONTEXT).find { it.id == id } ?: recent(Int.MAX_VALUE).find { it.id == id }
 
     override suspend fun save(messageId: Long): Boolean = alone { find(messageId)?.let { store(it) } ?: false }
-    override suspend fun undo(messageId: Long): Boolean = alone { find(messageId)?.let { takeBack(it) } ?: false }
+    override suspend fun undo(messageId: Long): Boolean = alone { find(messageId)?.let { takeBack(it, tell = true) } != null }
 
     override suspend fun leaveOut(messageId: Long, draft: Draft) = alone {
         val m = find(messageId) ?: return@alone
         val r = m.body.reply ?: return@alone
-        if (r.drafting == DraftState.SAVED) { r.undo.firstOrNull { it.saved.draft() == draft }?.let { takeOut(messageId, it) }; return@alone }
+        if (r.drafting == DraftState.SAVED) { r.undo.firstOrNull { it.saved.draft() == draft }?.let { if (takeOut(messageId, it) == Back.CHANGED) find(messageId)?.let { m -> m.say(stays(listOf(it))) } }; return@alone }
         if (r.drafting != DraftState.OFFERED) return@alone
         val i = r.drafts.indexOfFirst { it.draft() == draft }
         if (i < 0) return@alone
@@ -669,7 +691,8 @@ class OpenBandAssistant(
     }
 
     private suspend fun put(d: StoredDraft): StoredUndo {
-        val old = d.replaces?.saved
+        // It may have been changed by hand while this waited to be saved.
+        val old = d.replaces?.let { current(it.target) }
         val plain = d.copy(replaces = null)
         return when (val draft = plain.draft() ?: error("not readable")) {
             is Draft.Journal, is Draft.Food, is Draft.Measured, is Draft.Exercise -> {
@@ -714,19 +737,50 @@ class OpenBandAssistant(
         is Draft.Sleep, is Draft.HabitDone, is Draft.Change -> error("stored by put")
     }
 
-    private suspend fun takeBack(m: ReadMessage): Boolean {
-        val r = m.body.reply?.takeIf { it.drafting == DraftState.SAVED } ?: return false
+    /** Returns what stayed because the person changed it since, or null when it failed. [tell] adds that to the message itself. */
+    private suspend fun takeBack(m: ReadMessage, tell: Boolean): List<StoredUndo>? {
+        val r = m.body.reply?.takeIf { it.drafting == DraftState.SAVED } ?: return null
         return try {
-            r.undo.asReversed().forEach { takeBack(it) }
-            m.change(r.settled().copy(state = DraftState.TAKEN_BACK.name, undo = emptyList()))
-            true
+            val kept = r.undo.asReversed().mapNotNull { u -> if (takeBack(u)) null else current(u) }.asReversed()
+            if (kept.isEmpty()) m.change(r.settled().copy(state = DraftState.TAKEN_BACK.name, undo = emptyList()))
+            else m.change(r.settled().copy(undo = kept, drafts = kept.map { it.saved }, text = if (tell && stays(kept) !in r.text) "${r.text}\n\n${stays(kept)}" else r.text))
+            kept
         } catch (_: Exception) {
-            false
+            null
         }
     }
 
     /** Takes back one entry of a reply that stored several. */
-    private suspend fun takeOut(message: Long, u: StoredUndo): Boolean = try { takeBack(u); prune(message, u, DraftState.TAKEN_BACK); true } catch (_: Exception) { false }
+    private suspend fun takeOut(message: Long, u: StoredUndo): Back = try {
+        val done = takeBack(u); val kept = if (done) null else current(u)
+        if (kept == null) { prune(message, u, DraftState.TAKEN_BACK); if (done) Back.DONE else Back.GONE }
+        else { find(message)?.let { m -> m.body.reply?.let { r -> val undo = r.undo.map { if (it == u) kept else it }; m.change(r.copy(undo = undo, drafts = undo.map { it.saved })) } }; Back.CHANGED }
+    } catch (_: Exception) { Back.FAILED }
+
+    private enum class Back { DONE, /** Was deleted by hand already. */ GONE, /** Left, because it was changed by hand. */ CHANGED, FAILED }
+
+    private suspend fun ReadMessage.say(more: String) { val r = body.reply ?: return; if (more !in r.text) change(r.copy(text = "${r.text}\n\n$more")) }
+
+    /** What [u] stored, the way it is now. null when it isn't there any more. */
+    private suspend fun current(u: StoredUndo): StoredUndo? {
+        fun now(d: StoredDraft, id: Long = u.id) = if (d == u.saved.copy(replaces = null) && id == u.id) u else StoredUndo(d, id, was = u.was)
+        return when (val d = u.saved.draft()) {
+            is Draft.Journal -> u.takeIf { store.journal(d.entry.timeMs, d.entry.timeMs + 1).first().any { it.id == u.id } }
+            is Draft.Food -> {
+                val near = foods?.foods(d.entry.timeMs - DAY_MS, d.entry.timeMs + DAY_MS)?.first().orEmpty()
+                val told = recent(CONTEXT).flatMap { it.body.reply?.undo.orEmpty() }.filter { it.saved.type == "food" || it.saved.kind == "MEAL" }.map { it.id }
+                // With another time or other words it is stored as a new one.
+                (near.find { it.id == u.id } ?: near.filter { it.id > u.id && it.id !in told && (it.what == d.entry.what || it.timeMs == d.entry.timeMs) }.singleOrNull())?.let { if (it == d.entry.copy(id = u.id)) u else now(StoredDraft.of(Draft.Food(it)), it.id) }
+            }
+            is Draft.Measured -> u.takeIf { measurements?.measurements(d.measurement.kind, d.measurement.timeMs, d.measurement.timeMs + 1)?.first()?.any { it == d.measurement } == true }
+            is Draft.Exercise -> workoutLog.loggedWorkouts(d.workout.startMs - 2 * DAY_MS, d.workout.startMs + 2 * DAY_MS).first().find { it.id == u.id && !it.dismissed }
+                ?.let { now(StoredDraft.of(Draft.Exercise(it, strength?.setsOf(u.id)?.first().orEmpty()))) }
+            is Draft.HabitDone -> plans?.habitAnswers(d.answer.date, d.answer.date)?.first()?.find { it.habitId == d.answer.habitId }?.let { if (it == d.answer) u else now(StoredDraft.of(d.copy(answer = it))) }
+            is Draft.Sleep -> corrections.sleepCorrections(d.correction.date, d.correction.date).first().firstOrNull()?.let { if (it == d.correction) u else now(StoredDraft.of(it)) }
+            is Draft.Change -> u.takeIf { u.saved.change!!.let { c -> runCatching { setup.read(c.slot, c.id) }.getOrNull() != null } }
+            null -> null
+        }
+    }
 
     /** Its message no longer shows it. */
     private suspend fun prune(message: Long, u: StoredUndo, empty: DraftState = DraftState.CLOSED) {
@@ -789,6 +843,7 @@ class OpenBandAssistant(
         const val RECENT_DAYS = 15L
         const val HABIT_DAYS = 90L
         const val MOST_AT_ONCE = 4
+        const val DAY_MS = 86_400_000L
         val PROMISE = Regex("\\bI(?:'|\u2019)?(?:ll| will) (?:remember|keep (?:that|this|it) in mind)|\\bI(?:'|\u2019)ve (?:noted|made a note)", RegexOption.IGNORE_CASE)
         /** Only repeats what they logged. */
         val OWN_WORDS = setOf("now.journal", "now.food", "now.water")
