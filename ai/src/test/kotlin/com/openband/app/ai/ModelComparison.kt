@@ -110,7 +110,7 @@ class ModelComparison {
         val reader = ModelReader(model)
         val read = cases.map { c -> async {
             val r = try { reader.read(Times.tidy(c.text), listOfNotNull(c.earlier), listOfNotNull(c.open), LocalDateTime.parse(now)) } catch (e: ModelException) { synchronized(log) { log.append("${e.problem}\n") }; null }
-            val got = r?.let { it.pieces.map(::show) + if (it.corrects) listOf("corrects") else emptyList() }.orEmpty().toMutableList()
+            val got = r?.let { it.pieces.map(::show) + if (it.changes.any { c -> c != null }) listOf("corrects") else emptyList() }.orEmpty().toMutableList()
             val all = got.toList()
             var hit = c.want.count { w -> got.find { g -> w.split("|").any { same(it, g) } }?.also(got::remove) != null }
             if (c.want.isEmpty() && r != null && got.isEmpty() && (c.plan != null || r.plan == null)) hit++

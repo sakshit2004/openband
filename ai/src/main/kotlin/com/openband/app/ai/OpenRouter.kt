@@ -49,7 +49,7 @@ class OpenRouter(
     private val base: String = "https://openrouter.ai/api/v1/",
     /** The raw reply, for comparing models in tests. */
     private val onReply: (JsonObject) -> Unit = {},
-) : LanguageModel {
+) : LanguageModel, Transcriber {
     private val mutableEnabled = MutableStateFlow(keys.key != null)
     override val enabled: StateFlow<Boolean> = mutableEnabled
 
@@ -110,6 +110,23 @@ class OpenRouter(
             ?: throw ModelException(AssistantProblem.FAILED)
     }
 
+    /** With a second model from another provider, since a recording can't be said again. */
+    override suspend fun transcribe(audio: ByteArray): String {
+        val key = keys.key ?: throw ModelException(AssistantProblem.KEY_REFUSED)
+        val sound = java.util.Base64.getEncoder().encodeToString(audio)
+        suspend fun ask(model: String): String {
+            val body = buildJsonObject {
+                put("model", model); put("language", "en"); put("temperature", 0)
+                putJsonObject("input_audio") { put("data", sound); put("format", "aac") }
+                putJsonObject("provider") { put("zdr", true); put("data_collection", "deny") }
+            }
+            val reply = runCatching { Json.parseToJsonElement(request("audio/transcriptions", key, body.toString())) as JsonObject }
+                .getOrElse { throw it as? ModelException ?: if (it is IllegalArgumentException || it is ClassCastException) ModelException(AssistantProblem.FAILED, it) else it }
+            return (reply["text"] as? JsonPrimitive)?.contentOrNull ?: throw ModelException(AssistantProblem.FAILED)
+        }
+        return try { ask(SPEECH_MODELS[0]) } catch (e: ModelException) { if (e.problem !in AGAIN) throw e; ask(SPEECH_MODELS[1]) }
+    }
+
     private suspend fun request(path: String, key: String, body: String?): String = runInterruptible(Dispatchers.IO) {
         val connection = URL(base + path).openConnection() as HttpURLConnection
         try {
@@ -141,6 +158,8 @@ class OpenRouter(
 
     companion object {
         private val AGAIN = setOf(AssistantProblem.NO_PRIVATE_PROVIDER, AssistantProblem.BUSY, AssistantProblem.FAILED)
+        /** Both got every detail of a rambling test message. The first also writes times and amounts as figures. */
+        val SPEECH_MODELS = listOf("mistralai/voxtral-small-transcribe-3-1", "nvidia/nemotron-3.5-transcribe")
         /** The best of the models tried with ModelComparison on 2026-12-27. README.md says why. */
         const val DEFAULT_MODEL = "moonshotai/kimi-k3.1-pro"
     }

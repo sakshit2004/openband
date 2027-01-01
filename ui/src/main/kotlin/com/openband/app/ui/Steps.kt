@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.openband.app.model.Measurement
@@ -72,7 +73,7 @@ internal fun StepsScreen(access: StepsAccess, hours: List<Measurement>, today: L
                     now != null -> {
                         Text(count(now), Modifier.semantics { heading() }, style = Type.hero)
                         Text("steps so far today, counted by your phone", style = Type.lead)
-                        Bars(stepHours(hours, today, zone), 110.dp, "Steps for each hour of today", Modifier.padding(top = 16.dp))
+                        Bars(stepHours(hours, today, zone), 110.dp, "Steps for each hour of today", Modifier.padding(top = 16.dp), at = { "%02d:00 to %02d:00".format(Locale.ROOT, it, it + 1) }) { "${count(it)} steps" }
                         Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) { listOf("00:00", "12:00", "24:00").forEach { Text(it, style = Type.small) } }
                     }
                     access == StepsAccess.ALLOWED -> {
@@ -96,7 +97,7 @@ internal fun StepsScreen(access: StepsAccess, hours: List<Measurement>, today: L
                 SectionTitle("Last two weeks", Modifier.padding(top = 28.dp))
                 val recent = (13L downTo 0L).map { days[today.minusDays(it)] }
                 Text(stepsAverage(recent), Modifier.padding(top = 4.dp), color = palette.muted)
-                Bars(recent, 120.dp, "Steps for each of the last 14 days", Modifier.padding(top = 16.dp), Field.effort, palette.rule)
+                Bars(recent, 120.dp, "Steps for each of the last 14 days", Modifier.padding(top = 16.dp), Field.effort, palette.rule, at = { dayText(today.minusDays(13L - it)) }) { "${count(it)} steps" }
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
                     Text(today.minusDays(13).show("d MMM"), style = Type.small, color = palette.muted)
                     Text("Today", style = Type.small, color = palette.muted)
@@ -119,11 +120,13 @@ internal fun StepsScreen(access: StepsAccess, hours: List<Measurement>, today: L
 
 /** One bar for each slot. A slot without a value gets a dot on the ground line instead of a bar. */
 @Composable
-internal fun Bars(values: List<Int?>, height: Dp, description: String, modifier: Modifier = Modifier, colour: Color = Field.ink, ground: Color = Field.effortDeep, show: (Int) -> String = ::count) {
+internal fun Bars(values: List<Int?>, height: Dp, description: String, modifier: Modifier = Modifier, colour: Color = Field.ink, ground: Color = Field.effortDeep, /** The day or time of a slot. */ at: (Int) -> String, /** For a slot without a value. */ missing: String = "Not measured", show: (Int) -> String) {
     val known = values.filterNotNull()
     val words = if (known.isEmpty()) "$description, none measured" else "$description, up to ${show(known.max())}"
-    Canvas(modifier.fillMaxWidth().height(height).semantics { contentDescription = words }) {
-        val top = (known.maxOrNull() ?: 0).coerceAtLeast(1)
+    val top = (known.maxOrNull() ?: 0).coerceAtLeast(1)
+    fun Density.tall(size: Size, v: Int): Float = if (v <= 0) 0f else ((size.height - 6.dp.toPx()) * v / top).coerceAtLeast(3.dp.toPx())
+    val readings = Readings(values.size, { size, i -> Place((i + 0.5f) * size.width / values.size, values[i]?.let { size.height - 6.dp.toPx() - tall(size, it) }) }) { i -> Reading(values[i]?.let(show) ?: missing, at(i)) }
+    Chart(height, words, modifier, readings) {
         val slot = size.width / values.size
         val gap = 2.dp.toPx()
         val floor = size.height - 6.dp.toPx()
@@ -132,7 +135,7 @@ internal fun Bars(values: List<Int?>, height: Dp, description: String, modifier:
             when {
                 v == null -> drawCircle(ground, 2.dp.toPx(), Offset(x + (slot - gap) / 2, floor + 3.dp.toPx()))
                 v > 0 -> {
-                    val tall = (floor * v / top).coerceAtLeast(3.dp.toPx())
+                    val tall = tall(size, v)
                     drawRoundRect(colour, Offset(x, floor - tall), Size(slot - gap, tall), CornerRadius(minOf(4.dp.toPx(), (slot - gap) / 2)))
                 }
             }

@@ -14,7 +14,7 @@ class PersonalInsights : InsightEngine {
 
     override suspend fun insights(input: InsightInput): List<Insight> {
         val today = Instant.ofEpochMilli(input.nowMs).atZone(input.zone).toLocalDate()
-        val history = History.of(input.history + listOfNotNull(input.today), input.workouts, input.journal, today, input.zone)
+        val history = History.of(input.history + listOfNotNull(input.today), input.workouts, input.journal, today, input.zone, Own(input.habits, input.habitAnswers, input.rests, input.measurements))
         val facts = FactBuilder(history)
         val links = LinkFinder(history, facts)
         val patterns = PatternFinder(history).findAll().filter { it.verdict == Verdict.LINKED }.take(3)
@@ -25,10 +25,10 @@ class PersonalInsights : InsightEngine {
                 val fact = facts.pattern(p)
                 Insight(
                     id = "${fact.id}.$today", createdMs = input.nowMs,
-                    title = "Your ${p.pair.cause.label} and ${p.pair.effect.label}",
+                    title = if (p.pair.cause.isHabit) "${p.pair.cause.label.trim('"')} and your ${p.pair.effect.label}" else "Your ${p.pair.cause.label} and ${p.pair.effect.label}",
                     body = fact.text,
                     confidence = if (p.days >= 2 * p.needed && p.pValue < 0.01) InsightConfidence.HIGH else InsightConfidence.MEDIUM,
-                    evidence = listOf("${p.days} days compared, ${p.highDays} with more and ${p.lowDays} with less. Weekends and slow changes are taken out."),
+                    evidence = listOf("${p.days} days compared, ${p.highDays} with ${if (p.pair.cause.isHabit) "a yes" else "more"} and ${p.lowDays} with ${if (p.pair.cause.isHabit) "a no" else "less"}. Weekends and slow changes are taken out."),
                 )
             }
     }

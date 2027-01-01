@@ -178,8 +178,7 @@ class AssistantTest {
             {"topic":"sleep","quote":"crashed","start":"like 1ish","end":"9","time_unclear":false,"day":"none"},
             {"topic":"energy","quote":"feeling dead","start":null,"end":null,"time_unclear":false,"day":"none"}]}"""
         val a = assistant(model = FakeModel(true) { _, _ -> json })
-        a.send("crashed like 1ish got out of it 9 feeling dead")
-        assertEquals(at("2030-03-10T01:00"), a.send("1").sleep.startMs)
+        assertEquals(at("2030-03-10T01:00"), a.send("crashed like 1ish got out of it 9 feeling dead").sleep.startMs)
     }
 
     @Test fun `a correction replaces the entry and keeps its rating`() = runTest {
@@ -274,26 +273,18 @@ class AssistantTest {
         assertTrue(a.assistant.save(old)); assertEquals(JournalKind.FOCUS, store.journal.single().kind)
     }
 
-    @Test fun `more than the answer is understood`() = runTest {
-        var reply = """{"corrects":false,"calculations":[],"items":[{"topic":"energy","quote":"tired","start":null,"end":null,"time_unclear":false,"day":"none"}]}"""
-        val a = assistant(model = FakeModel(true) { _, _ -> reply })
-        a.send("tired")
-        reply = """{"corrects":false,"answers":[{"question":1,"answer":"2"}],"calculations":[],"items":[{"topic":"meal","quote":"lunch at 1 pm","start":"1 pm","end":null,"time_unclear":false,"day":"none"}]}"""
-        val r = a.send("2 I guess and also I had lunch at 1 pm")
-        assertEquals(2.0, r.entry(JournalKind.ENERGY).value); assertEquals(at("2030-03-10T13:00"), r.entry(JournalKind.MEAL).timeMs)
-    }
-
-    @Test fun `answers can come in any order, and what is clear can be saved`() = runTest {
-        var reply = """{"corrects":false,"answers":[],"calculations":[],"items":[{"topic":"energy","quote":"tired","start":null,"end":null,"time_unclear":false,"day":"none"},
-            {"topic":"caffeine","quote":"coffee at 9","start":"9","start_half":"am","end":null,"time_unclear":false,"day":"none"}]}"""
+    @Test fun `answers can come in any order, and what is clear is stored at once`() = runTest {
+        var reply = """{"answers":[],"calculations":[],"items":[{"topic":"alcohol","quote":"some beers at 9 last night","start":"9","start_half":"pm","end":null,"time_unclear":false,"day":"last_night"},
+            {"topic":"meal","quote":"had a burrito","start":null,"end":null,"time_unclear":false,"day":"today"},{"topic":"energy","quote":"exhausted","start":null,"end":null,"time_unclear":false,"day":"none","level":1}]}"""
         val store = FakeStore(); val a = assistant(store, FakeModel(true) { _, _ -> reply })
-        assertContains(a.send("tired, coffee at 9").text, "energy")
-        reply = """{"corrects":false,"answers":[{"question":2,"answer":"100 mg"},{"question":7,"answer":"x"}],"calculations":[],"items":[]}"""
-        val r = a.send("it was a normal coffee so like a hundred")
-        assertContains(r.text, "energy"); assertEquals(100.0, r.entry(JournalKind.CAFFEINE).value)
-        assertContains(a.send("save everything").text, "still missing: \"tired\"")
-        assertEquals(100.0, store.journal.single().value)
-        a.send("undo that"); assertTrue(store.journal.isEmpty())
+        val first = a.send("some beers at 9 last night, had a burrito, exhausted")
+        assertTrue(first.asking); assertEquals(DraftState.SAVED, a.last().drafts)
+        assertEquals(1.0, store.journal.single().value); assertEquals(JournalKind.ENERGY, store.journal.single().kind)
+        reply = """{"answers":[{"question":2,"answer":"at 1 pm"},{"question":7,"answer":"x"}],"calculations":[],"items":[{"topic":"note","quote":"met Alex","start":null,"end":null,"time_unclear":false,"day":"none"}]}"""
+        val r = a.send("the burrito was at 1 pm I think and I met Alex")
+        assertTrue(r.asking); assertEquals(at("2030-03-10T13:00"), r.entry(JournalKind.MEAL).timeMs); assertEquals(3, store.journal.size)
+        assertFalse(a.send("never mind").asking); assertEquals(3, store.journal.size)
+        a.send("undo that"); assertEquals(1, store.journal.size)
     }
 
     @Test fun `more than the answer is understood without a model too`() = runTest {

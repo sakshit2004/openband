@@ -36,6 +36,28 @@ class FormatTest {
         assertTrue(heartRuns(samples, 5, 5, 10).isEmpty())
     }
 
+    @Test fun `a touched chart tells the value, the time and what is missing`() {
+        val utc = java.time.ZoneId.of("UTC")
+        val samples = listOf(0L to 60, 1L to 64, 7L to 70).map { (m, bpm) -> HeartSample(m * MINUTE, bpm) }
+        val byMinute = HeartLine(0, 10 * MINUTE, 10, samples)
+        assertEquals(Reading("60 bpm", "00:00"), heartReading(byMinute, 0, utc))
+        assertEquals(Reading("Not recorded", "00:05"), heartReading(byMinute, 5, utc))
+        assertEquals(Reading("70 bpm", "00:07"), heartReading(byMinute, 7, utc))
+        val wide = HeartLine(0, 10 * MINUTE, 5, samples)
+        assertEquals(Reading("62 bpm", "Average, 00:00 to 00:02"), heartReading(wide, 0, utc))
+        assertEquals(Reading("Not recorded", "00:08 to 00:10"), heartReading(wide, 4, utc))
+        // Every slot of a long day keeps its own value.
+        val day = HeartLine(0, 24 * hour, 200, List(1440) { HeartSample(it * MINUTE, 50 + it / 60) })
+        assertTrue((0 until 200).all { day.bpm(it) != null })
+
+        val night = SleepSession(0, 60 * MINUTE, confidence = 0.5, stages = listOf(StageSpan(0, 20 * MINUTE, SleepStage.AWAKE), StageSpan(20 * MINUTE, 60 * MINUTE, SleepStage.ASLEEP)))
+        fun at(minute: Long) = nightReading(night, lanesFor(night), listOf(RecordingGap(30 * MINUTE, 35 * MINUTE)), minute * MINUTE, utc)
+        assertEquals(Reading("Awake", "00:10, in a stretch of 20 min"), at(10))
+        assertEquals(Reading("Asleep", "00:20, in a stretch of 40 min"), at(20))
+        assertEquals(Reading("Not recorded", "00:32"), at(32))
+        assertEquals("Asleep", at(60).value)
+    }
+
     @Test fun `only the overlap of a gap counts as missing`() {
         val gaps = listOf(RecordingGap(0, 10), RecordingGap(90, 200), RecordingGap(300, 400))
         assertEquals(15L, missingMs(gaps, 5, 100))

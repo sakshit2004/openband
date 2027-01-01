@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -161,24 +163,33 @@ internal fun Heart(colour: Color, modifier: Modifier = Modifier) = Canvas(modifi
 /** Heart rate as a landscape. Runs are drawn separately, so missing time stays empty. */
 @Composable
 internal fun HeartChart(
-    runs: List<List<HeartPoint>>,
+    data: HeartLine?,
     fill: Color,
     line: Color,
     description: String,
     height: Dp,
     modifier: Modifier = Modifier,
     markGaps: Boolean = false,
+    /** The words for one slot of [data]. */
+    read: (HeartLine, Int) -> Reading,
 ) {
-    Canvas(modifier.fillMaxWidth().height(height).semantics { contentDescription = description }) {
-        val points = runs.flatten()
-        if (points.isEmpty()) return@Canvas
-        val low = points.minOf { it.bpm }
-        // At least 30 bpm tall, so a calm minute does not look like a workout.
-        val span = maxOf(30f, points.maxOf { it.bpm } - low)
+    val runs = data?.runs.orEmpty()
+    val points = remember(data) { runs.flatten() }
+    val low = points.minOfOrNull { it.bpm } ?: 0f
+    // At least 30 bpm tall, so a calm minute does not look like a workout.
+    val span = maxOf(30f, (points.maxOfOrNull { it.bpm } ?: 0f) - low)
+    fun Density.up(size: Size, bpm: Float): Float {
         val floor = size.height * 0.75f
+        return floor - (bpm - low) / span * (floor - 2.dp.toPx())
+    }
+    val readings = data?.takeIf { points.isNotEmpty() }?.let { line ->
+        Readings(line.slots, { size, i -> Place((i + 0.5f) / line.slots * size.width, line.bpm(i)?.let { up(size, it) }) }) { read(line, it) }
+    }
+    Chart(height, description, modifier, readings) {
+        if (points.isEmpty()) return@Chart
         val stroke = 2.dp.toPx()
         fun x(p: HeartPoint) = p.at * size.width
-        fun y(p: HeartPoint) = floor - (p.bpm - low) / span * (floor - stroke)
+        fun y(p: HeartPoint) = up(size, p.bpm)
         runs.forEach { run ->
             if (run.size == 1) {
                 drawCircle(line, stroke, Offset(x(run[0]), y(run[0])))

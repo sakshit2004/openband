@@ -79,16 +79,19 @@ class OpenBandApplication : Application() {
         RescoringSleepCorrections(band.store as SleepCorrectionStore, ::rescoreFrom)
     }
 
+    private val openRouter by lazy { OpenRouter(PrivateKeyStore(this)) }
+
     /** Gets the stores that rescore, so that what it saves counts at once. */
     val assistant: Assistant by lazy {
         OpenBandAssistant(
-            store, corrections, workoutLog, band.store as ChatStore, OpenRouter(PrivateKeyStore(this)), scope,
+            store, corrections, workoutLog, band.store as ChatStore, openRouter, scope,
             engine = engine, measurements = band.measurements, imports = band.store as ImportStore, personal = band.store as PersonalStore,
+            plans = plans, foods = foods, strength = band.store as StrengthStore,
         )
     }
 
     /** Here rather than in the activity, because folding the phone rebuilds that in the middle of a sentence. */
-    val voice: VoiceInput by lazy { PhoneVoice(this) }
+    val voice: VoiceInput by lazy { PhoneVoice(this, openRouter) }
 
     val insights: InsightEngine by lazy { PersonalInsights() }
 

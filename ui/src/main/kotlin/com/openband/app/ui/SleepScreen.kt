@@ -123,7 +123,7 @@ internal fun SleepScreen(day: DayData?, history: List<DailyMetrics>, zone: ZoneI
                     style = Type.lead,
                 )
                 val lanes = lanesFor(night)
-                NightChart(night, lanes, day.gaps, Modifier.padding(top = 24.dp))
+                NightChart(night, lanes, day.gaps, zone, Modifier.padding(top = 24.dp))
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceBetween) {
                     listOf(night.startMs, (night.startMs + night.endMs) / 2, night.endMs).forEach { Text(clock(it, zone), style = Type.small) }
                 }
@@ -183,13 +183,34 @@ private fun Naps(naps: List<SleepSession>, zone: ZoneId) {
     Text("Found from a calm heart rate while the phone was not used. It can also be quiet rest, and short naps are missed. Not added to the night.", Modifier.padding(top = 8.dp), style = Type.small)
 }
 
+/** The last minute belongs to what came before it. */
+private fun stretchAt(night: SleepSession, ms: Long) = night.stages.firstOrNull { ms >= it.startMs && ms < it.endMs } ?: night.stages.lastOrNull { ms == night.endMs && it.endMs == ms }
+
+private fun stageAt(night: SleepSession, ms: Long) = stretchAt(night, ms)?.stage
+
+/** What is known about one moment of the night, and how long that stretch was. */
+internal fun nightReading(night: SleepSession, lanes: List<Lane>, gaps: List<RecordingGap>, ms: Long, zone: ZoneId): Reading {
+    val time = clock(ms, zone)
+    if (gaps.any { ms >= it.startMs && ms < it.endMs }) return Reading("Not recorded", time)
+    if (lanes.isEmpty()) return Reading("Part of the night", time)
+    val stretch = stretchAt(night, ms) ?: return Reading("Not known", time)
+    val name = lanes.firstOrNull { it.stage == stretch.stage }?.name ?: return Reading("Not known", time)
+    return Reading(name, "$time, in a stretch of ${duration(stretch.durationMs)}")
+}
+
 @Composable
-private fun NightChart(night: SleepSession, lanes: List<Lane>, gaps: List<RecordingGap>, modifier: Modifier) {
+private fun NightChart(night: SleepSession, lanes: List<Lane>, gaps: List<RecordingGap>, zone: ZoneId, modifier: Modifier) {
     val rows = maxOf(1, lanes.size)
     val words = if (lanes.isEmpty()) "Whole night, without stages" else lanes.joinToString { l ->
         "${l.name} ${duration(night.stages.filter { it.stage == l.stage }.sumOf { it.durationMs })}"
     }
-    Canvas(modifier.fillMaxWidth().height((rows * 48).dp).semantics { contentDescription = words }) {
+    val minutes = (night.inBedMs / MINUTE).toInt().coerceAtLeast(1)
+    fun time(i: Int) = night.startMs + night.inBedMs * i / minutes
+    val readings = Readings(minutes + 1, { size, i ->
+        val lane = if (gaps.any { time(i) >= it.startMs && time(i) < it.endMs }) -1 else lanes.indexOfFirst { it.stage == stageAt(night, time(i)) }
+        Place(size.width * i / minutes, if (lane < 0) null else size.height / rows * (lane + 0.5f))
+    }) { nightReading(night, lanes, gaps, time(it), zone) }
+    Chart((rows * 48).dp, words, modifier, readings) {
         val rowHeight = size.height / rows
         val bar = 32.dp.toPx()
         val radius = CornerRadius(4.dp.toPx())

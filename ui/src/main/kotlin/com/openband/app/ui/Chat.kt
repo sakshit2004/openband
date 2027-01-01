@@ -7,6 +7,7 @@ import com.openband.app.model.InsightConfidence
 import com.openband.app.model.JournalKind
 import com.openband.app.model.KeyCheck
 import com.openband.app.model.MeasurementKind
+import com.openband.app.model.StrengthSet
 import com.openband.app.model.VoiceProblem
 import java.time.Instant
 import java.time.LocalDate
@@ -47,7 +48,19 @@ internal fun voiceText(why: VoiceProblem): String = when (why) {
 
 internal data class DraftText(val title: String, val value: String, val detail: String?)
 
-internal fun draftText(draft: Draft, nowMs: Long, zone: ZoneId): DraftText {
+/** Sets that belong together, such as "Bench press, 3 x 8 at 60 kg". */
+internal fun setsText(sets: List<StrengthSet>, unit: WeightUnit): String {
+    val exercises = mutableListOf<MutableList<StrengthSet>>()
+    sets.forEach { s -> if (exercises.lastOrNull()?.last()?.let { sameExercise(it.exercise, s.exercise) } == true) exercises.last() += s else exercises += mutableListOf(s) }
+    return exercises.joinToString("\n") { same ->
+        fun weight(s: StrengthSet) = s.weightKg?.let { " at ${plain(it / unit.kg)} ${unit.word}" }.orEmpty()
+        val first = same.first()
+        val alike = same.all { it.reps == first.reps && it.weightKg == first.weightKg }
+        "${first.exercise}, " + if (alike) "${same.size} x ${first.reps}${weight(first)}" else same.joinToString { "${it.reps}${weight(it)}" }
+    }
+}
+
+internal fun draftText(draft: Draft, nowMs: Long, zone: ZoneId, unit: WeightUnit = WeightUnit.KG): DraftText {
     fun date(ms: Long): LocalDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
     fun day(ms: Long): String = when (val d = date(ms)) {
         date(nowMs) -> "today"
@@ -68,13 +81,17 @@ internal fun draftText(draft: Draft, nowMs: Long, zone: ZoneId): DraftText {
         }
         is Draft.Exercise -> {
             val w = draft.workout
-            DraftText(w.type ?: "Workout", w.endMs?.let { span(w.startMs, it) } ?: "Since ${clock(w.startMs, zone)}", day(w.startMs))
+            DraftText(w.type ?: "Workout", w.endMs?.let { span(w.startMs, it) } ?: "Since ${clock(w.startMs, zone)}", listOfNotNull(setsText(draft.sets, unit).ifEmpty { null }, day(w.startMs)).joinToString("\n"))
+        }
+        is Draft.Food -> {
+            val e = draft.entry
+            DraftText("Food", e.what.ifBlank { "A meal" }, listOfNotNull(foodNumbers(e.numbers), "${clock(e.timeMs, zone)} ${day(e.timeMs)}").joinToString("\n"))
         }
         is Draft.Measured -> {
             val m = draft.measurement
             val (name, value) = when (m.kind) {
                 MeasurementKind.WATER_ML -> "Water" to waterText(m.value)
-                MeasurementKind.WEIGHT_KG -> "Weight" to weightText(m.value, WeightUnit.KG)
+                MeasurementKind.WEIGHT_KG -> "Weight" to weightText(m.value, unit)
                 else -> m.kind to plain(m.value)
             }
             DraftText(name, value, listOfNotNull("${clock(m.timeMs, zone)} ${day(m.timeMs)}", draft.words.takeIf { it.isNotBlank() }?.let { "\"$it\"" }).joinToString(", "))

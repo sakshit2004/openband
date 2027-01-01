@@ -137,6 +137,14 @@ class NewScreensTextTest {
     }
 
     @Test fun `drafts show what would be stored`() {
+        assertEquals(
+            listOf(
+                DraftText("Food", "Two eggs on toast", "About 340 kcal, 18 g protein. An estimate\n08:30 today"),
+                DraftText("Water", "500 ml", "09:00 today, \"a bottle of water\""),
+                DraftText("Strength training", "12:00 to 12:50", "Bench press, 3 x 8 at 60 kg\nPull-up, 10, 8\ntoday"),
+            ),
+            demoTold.take(3).map { draftText(it, demoNow, demoZone) },
+        )
         val shown = demoDrafts.map { draftText(it, demoNow, demoZone) }
         assertEquals(DraftText("Sleep", "01:00 to 09:00", "Night to Wed 18 Mar. Replaces 23:38 to 07:08, which the app has now."), shown[0])
         assertEquals(DraftText("Energy", "2 of 5", "17:40 today, \"tired\""), shown[1])

@@ -54,6 +54,13 @@ class OpenRouterTest {
         assertFalse("max_price" in got, "the second try takes any price"); assertContains(got, "\"zdr\":true")
     }
 
+    @Test fun `a recording goes only to those that keep nothing`() = runBlocking {
+        answer = """{"text":"hi there","usage":{"seconds":1}}"""
+        assertEquals("hi there", OpenRouter(Keys("k"), "m", base).transcribe(byteArrayOf(1, 2, 3)))
+        assertContains(got, "\"data\":\"AQID\""); assertContains(got, "\"zdr\":true"); assertContains(got, "voxtral")
+        status = 502; assertFailsWith<ModelException> { OpenRouter(Keys("k"), "m", base).transcribe(byteArrayOf(1)) }; assertContains(got, "nemotron")
+    }
+
     @Test fun `problems are told apart`() = runBlocking {
         val r = OpenRouter(Keys("k"), "m", base)
         suspend fun problem() = assertFailsWith<ModelException> { r.generate("s", "u") }.problem

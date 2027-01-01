@@ -29,7 +29,7 @@ class LogsTextTest {
         val all = listOf(label, guess, words)
         assertEquals("1 of 3 meals has no calories, so the real sum is higher. Some of it is an estimate.", sumNote(all.sumOf(FoodNumbers::kcal), all))
         assertEquals("380 kcal, 14 g protein", foodNumbers(label.numbers))
-        assertEquals("560 kcal. An estimate", foodNumbers(guess.numbers))
+        assertEquals("About 560 kcal. An estimate", foodNumbers(guess.numbers))
         assertNull(foodNumbers(null))
         assertEquals("1 meal", foodTile(listOf(words)) {}.value)
         assertEquals(NONE, foodTile(emptyList()) {}.value)

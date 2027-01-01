@@ -1,18 +1,25 @@
 package com.openband.app.ai
 
 import com.openband.app.model.DailyMetrics
+import com.openband.app.model.GoalKind
 import com.openband.app.model.ImportStore
 import com.openband.app.model.MeasurementKind
 import com.openband.app.model.MeasurementStore
 import com.openband.app.model.MetricsEngine
+import com.openband.app.model.PlanStore
+import com.openband.app.model.RestPeriod
 import com.openband.app.model.SampleStore
 import com.openband.app.model.StressGap
 import com.openband.app.model.StressInput
 import com.openband.app.model.Trend
 import com.openband.app.model.UsualNight
 import com.openband.app.model.UserProfile
+import com.openband.app.model.forUsual
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -28,7 +35,9 @@ internal enum class Score(val words: String) {
     STRESS_TODAY("stress(?:ed)? (?:today|through|during)|most stressed|calmest"),
     ENERGY_TODAY("energy (?:left|today|through|during|level)"),
     STEPS("steps?|walked"),
-    WHOOP_HISTORY("whoop|last year|old data");
+    WHOOP_HISTORY("whoop|last year|old data"),
+    /** Goals and habits of this week. */
+    PLANS("goals?|habits?|streak");
 
     val id = name.lowercase()
 
@@ -45,15 +54,18 @@ internal class ScoreFacts(
     private val measurements: MeasurementStore?,
     private val imports: ImportStore?,
     private val clock: Clock,
+    private val plans: PlanStore? = null,
+    private val rests: List<RestPeriod> = emptyList(),
 ) {
     private val today = clock.today
     private var days: List<DailyMetrics>? = null
-    private suspend fun days() = days ?: store.daily(today.minusDays(DAYS), today).first().also { days = it }
+    private suspend fun days() = days ?: store.daily(today.minusDays(DAYS), today).first()
+        .let { all -> val usual = all.forUsual(rests).map { it.date }.toSet(); all.filter { it.date == today || it.date in usual } }.also { days = it }
     private suspend fun profile(): UserProfile = store.profile().first()
 
     suspend fun of(score: Score): List<Fact> = when (score) {
         Score.SLEEP_NEED -> sleepNeed()
-        Score.STRAIN_TARGET -> listOf(engine.strainTarget(days(), today)?.let { fact(score, "Your strain target for today is ${one(it.low)} to ${one(it.high)}, an estimate from this morning's recovery and your last weeks.") }
+        Score.STRAIN_TARGET -> if (rests.any { today in it }) listOf(missing(score, "There is no strain target while you are taking a break.")) else listOf(engine.strainTarget(days(), today)?.let { fact(score, "Your strain target for today is ${one(it.low)} to ${one(it.high)}, an estimate from this morning's recovery and your last weeks.") }
             ?: missing(score, "There is no strain target for today yet. It needs this morning's recovery and about two weeks of measured days."))
         Score.TRAINING_LOAD -> trainingLoad()
         Score.FITNESS -> fitness()
@@ -62,7 +74,33 @@ internal class ScoreFacts(
         Score.ENERGY_TODAY -> energy()
         Score.STEPS -> steps()
         Score.WHOOP_HISTORY -> whoop()
+        Score.PLANS -> plans()
     }
+
+    private suspend fun plans(): List<Fact> {
+        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val habits = plans?.habits()?.first().orEmpty()
+        val goals = plans?.goals()?.first().orEmpty()
+        if (goals.isEmpty() && habits.none { !it.archived }) return listOf(missing(Score.PLANS, "You haven't set any goals or habits yet."))
+        val answers = plans!!.habitAnswers(monday, today).first()
+        val week = store.daily(monday, today).first()
+        val fromMs = clock.ms(monday, LocalTime.MIN)
+        val steps = measurements?.measurements(MeasurementKind.STEPS, fromMs, clock.nowMs + 1)?.first().orEmpty().groupBy { clock.date(it.timeMs) }.mapValues { (_, l) -> l.sumOf { it.value } }
+        val exercise = store.workouts(fromMs, clock.nowMs + 1).first().map { clock.date(it.startMs) }.toSet()
+        fun yes(id: Long?) = answers.filter { it.habitId == id && it.done }.map { it.date }.toSet()
+        val lines = goals.mapNotNull { g ->
+            val (name, reached) = when (g.kind) {
+                GoalKind.SLEEP_MIN -> "${length(g.target.roundToInt())} of sleep" to week.filter { d -> (d.sleep?.asleepMs ?: 0) >= g.target * 60_000 }.size
+                GoalKind.STRAIN -> "a strain of ${one(g.target)}" to week.count { (it.strain ?: 0.0) >= g.target }
+                GoalKind.STEPS -> "${g.target.roundToInt()} steps" to steps.count { it.value >= g.target }
+                GoalKind.WORKOUT -> "a workout" to exercise.size
+                GoalKind.HABIT -> "\"${habits.find { it.id == g.habitId }?.name ?: return@mapNotNull null}\"" to yes(g.habitId).size
+            }
+            "Your goal of $name on ${days(g.daysPerWeek)} a week: reached on ${days(reached)} so far this week."
+        } + habits.filter { h -> !h.archived && goals.none { it.habitId == h.id } }.map { h -> "Your habit \"${h.name}\": yes on ${days(yes(h.id).size)} so far this week." }
+        return lines.mapIndexed { i, l -> Fact("score.plans.$i", l, Fact.Shape.SENTENCE) }
+    }
+    private fun days(n: Int) = if (n == 1) "1 day" else "$n days"
 
     private suspend fun sleepNeed(): List<Fact> {
         // Just after midnight, tonight is still the night after yesterday.

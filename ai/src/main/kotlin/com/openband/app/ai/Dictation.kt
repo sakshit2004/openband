@@ -34,8 +34,7 @@ internal enum class Failure { SILENCE, NO_PERMISSION, MICROPHONE, OFFLINE, LANGU
  * Joins the short rounds of a recognizer into one long dictation, so that a pause to think doesn't end it.
  * Used from one thread only.
  */
-internal class Dictation(private val scope: CoroutineScope, private val now: () -> Long) {
-    private val current = MutableStateFlow<VoiceState>(VoiceState.Off)
+internal class Dictation(private val scope: CoroutineScope, private val current: MutableStateFlow<VoiceState> = MutableStateFlow(VoiceState.Off), private val now: () -> Long) {
     val state: StateFlow<VoiceState> = current.asStateFlow()
 
     private var open: (() -> Recognizer)? = null
@@ -80,12 +79,12 @@ internal class Dictation(private val scope: CoroutineScope, private val now: () 
             private var over = false
             private fun late() = mine != round || over
             override fun ready() { if (!late()) show() }
-            override fun partial(text: String) { if (!late() && text.isNotBlank()) { partial = text.trim(); heard(); show() } }
+            override fun partial(text: String) { if (!late() && text.isNotBlank()) { take(text.trim()); heard(); show() } }
             override fun level(value: Float) { if (!late() && current.value is VoiceState.Listening) { level = value; show() } }
             override fun final(text: String) {
                 if (late()) return
                 over = true
-                if (text.isNotBlank()) { partial = text.trim(); heard() }
+                if (text.isNotBlank()) { take(text.trim()); heard() }
                 next()
             }
             override fun failed(why: Failure) {
@@ -104,6 +103,13 @@ internal class Dictation(private val scope: CoroutineScope, private val now: () 
                 }
             }
         })
+    }
+
+    /** Some recognizers begin again after a pause within the same round and forget what came before it. */
+    private fun take(text: String) {
+        val old = partial.split(' '); val new = text.split(' ')
+        if (old.size >= 2 && new.size * 2 <= old.size + 1 && !old[0].equals(new[0], ignoreCase = true)) keep()
+        partial = text
     }
 
     private fun heard() { heardMs = now(); hiccups = 0 }
