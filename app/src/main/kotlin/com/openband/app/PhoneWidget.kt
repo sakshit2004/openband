@@ -70,6 +70,7 @@ class PhoneWidget(
         return widgetValues(
             rows.find { it.date == today }, corrections.sleepCorrections(today, today).first().firstOrNull(),
             store.gaps(evening, now), counted?.nights ?: 0, counted?.nightsNeeded ?: 0, now, zone,
+            samples = store.samples(evening, now),
         )
     }
 
